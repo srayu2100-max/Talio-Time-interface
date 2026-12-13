@@ -6,3 +6,7 @@ export/
 __pycache__/
 *.pyc
 .pytest_cache/
+build/
+dist/
+.build-venv/
+packaging/macos/TalioTime.icns

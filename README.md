@@ -38,7 +38,16 @@ are written from their public protocols and have not been tested on real hardwar
    (for example `630119`). Scans from IDs Talio doesn't know are kept as *Not matched*; they are
    matched automatically as soon as the employee number is filled in. For IDs that can't match,
    add a row to `device_user_map`.
-3. **Install** on the computer next to the scanners (Python 3.10+):
+3. **Install** on the computer next to the scanners.
+
+   **Mac app (easiest on a Mac):** download `TalioTime-<version>-macOS-arm64.dmg` (Apple silicon, M1 and newer)
+   or `-x86_64.dmg` (Intel) from the GitHub release, open it and drag **Talio Time** to Applications.
+   The first time, right-click the app → **Open** (it isn't signed by Apple yet). A **Talio** item appears
+   in the menu bar: Open console, Sync now, Pause syncing, **Start at login**, Quit. Settings are in
+   `~/Library/Application Support/Talio Time/config.yaml`, and the console opens on Schedule & settings
+   the first time so you can paste the Talio secret key.
+
+   **From source** (Python 3.10+):
    - Windows (as Administrator): `powershell -ExecutionPolicy Bypass -File install\windows\install.ps1`
    - Linux: `sudo bash install/linux/install.sh`
    - macOS: `bash install/macos/install.sh`
@@ -79,6 +88,18 @@ same punches as myHR, switch ZeeControl off.
 - The console listens on 127.0.0.1 only. To open it to the network set `console.password`.
 - Destructive scanner actions need the scanner's name typed to confirm.
 - Fingerprint templates are biometric personal data: only Talio admins can read them (RLS).
+
+## Building the Mac app
+
+Publishing a GitHub release runs `.github/workflows/build-macos.yml`, which builds the app on GitHub's
+Mac machines (Apple silicon and Intel), runs the tests and a start-up check, and attaches the two `.dmg`
+files to the release. You can also run it from the Actions tab, or locally on a Mac with
+`bash packaging/macos/build.sh`. To remove the "unidentified developer" warning, add an Apple
+Developer ID as repository secrets (`MACOS_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID`,
+`APPLE_APP_PASSWORD`); the build then signs and notarises the app.
+
+Keep the Mac awake (System Settings → Energy / Battery: prevent sleep when the display is off), otherwise
+scans only sync while it is awake.
 
 ## Commands
 
