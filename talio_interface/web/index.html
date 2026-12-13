@@ -37,7 +37,7 @@ td{padding:10px 12px;border-bottom:1px solid #EEF0F3;white-space:nowrap;font-var
 .job .t{flex:1 1 200px;min-width:0}.job small{color:var(--muted);display:block}
 .cd{font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
 .sw{width:48px;height:28px;border-radius:14px;border:0;padding:3px;background:#C9CDD6;display:flex;cursor:pointer;flex:none}.sw span{width:22px;height:22px;border-radius:50%;background:#fff}.sw.on{background:var(--blue);justify-content:flex-end}
-.note{border-radius:12px;padding:14px 16px}.note.a{border:1px solid #F5D6B5;background:#FFF6EC;color:#6B3A0C}.note.g{border:1px solid #BFE6D3}
+.note{border-radius:12px;padding:14px 16px}.note.a{border:1px solid #F5D6B5;background:#FFF6EC;color:#6B3A0C}.btn:disabled{opacity:.45}.note.g{border:1px solid #BFE6D3}
 .step{width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;font-weight:700;display:grid;place-items:center;flex:none}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 6px 0 12px;border-radius:17px;background:var(--blue2);color:#232DA0;font-weight:600}
 .chip button{border:0;background:none;color:var(--blue);font-size:16px;cursor:pointer;width:26px;height:26px}
@@ -45,6 +45,7 @@ td{padding:10px 12px;border-bottom:1px solid #EEF0F3;white-space:nowrap;font-var
 .toast{position:fixed;right:20px;bottom:20px;background:var(--ink);color:#fff;padding:12px 16px;border-radius:10px;max-width:420px;box-shadow:0 6px 24px rgba(0,0,0,.2)}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;background:#F7F8FA;border-radius:12px;padding:16px}.kv div span{display:block;color:var(--muted);font-size:12px}
 .hid{display:none}
+label.row{flex-wrap:nowrap;align-items:flex-start}label.row input{margin-top:3px;flex:none}
 </style>
 </head>
 <body>
@@ -53,7 +54,7 @@ td{padding:10px 12px;border-bottom:1px solid #EEF0F3;white-space:nowrap;font-var
 <div class="brand"><div class="logo"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><div><b>Talio Time</b><small id="ver">Interface</small></div></div>
 <nav aria-label="Main">
 <a href="#home">Home</a><a href="#employees">Employees</a><a href="#attendance">Time attendance</a>
-<a href="#templates">Fingerprint &amp; face</a><a href="#devices">Devices</a><a href="#settings">Schedule &amp; settings</a>
+<a href="#templates">Fingerprint &amp; face</a><a href="#devices">Devices</a><a href="#settings">Schedule &amp; settings</a><a href="#setup">Setup wizard</a>
 </nav>
 <div class="svc" id="svc">Loading…</div>
 </aside>
@@ -86,9 +87,9 @@ async function refresh() {
   $("#ver").textContent = "Interface v" + S.version;
   const sv = S.server;
   $("#svc").innerHTML = `<div><span class="dot" style="background:${S.paused ? "#8A93A6" : "#18A56B"}"></span><b>Service ${S.paused ? "paused" : "running"}</b></div>
-    <div style="margin-top:6px"><span class="dot" style="background:${sv.ok ? "#18A56B" : "#D64545"}"></span>Talio cloud: ${sv.ok ? "connected" : "not connected"}</div>
+    <div style="margin-top:6px"><span class="dot" style="background:${sv.ok ? "#18A56B" : "#D64545"}"></span>Database: ${sv.ok ? "connected" : "not connected"}</div>
     ${S.running ? `<div style="margin-top:6px">Running: ${esc(S.jobs.find(j => j.name === S.running)?.label)}</div>` : ""}
-    <div style="margin-top:6px">Runs in the background. Closing this page keeps syncing.</div>`;
+    <div style="margin-top:6px">Runs in the background. Closing this window keeps syncing.</div>`;
   render();
 }
 function route() { page = (location.hash || "#home").slice(1); document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + page)); render(true); }
@@ -226,27 +227,205 @@ async function templates(first) {
   document.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { TPL.kind = b.dataset.k; templates(true); });
 }
 
+// ---------- shared form pieces ----------
+const BRANDS = [["zkteco","ZKTeco",4370],["hikvision","Hikvision",80],["suprema","Suprema (BioStar 2)",443],["anviz","Anviz",5010]];
+let SETT = null;
+async function loadSett() { SETT = await api("/api/settings"); return SETT; }
+const v = (id) => ($("#" + id) || {}).value || "";
+
+function dbCard() {
+  const sv = S.server;
+  return `<div class="card" style="${sv.ok ? "" : "border:2px solid #F1C3C3"}">
+   <div class="head"><div class="row" style="gap:12px"><div class="logo" style="background:var(--blue2)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3340C9" stroke-width="2"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/></svg></div>
+    <div><h2 style="font-size:17px">Database connection</h2><small style="color:var(--muted)">Talio cloud (Supabase) · where scans are sent and staff lists come from</small></div></div>
+    ${sv.ok ? '<span class="pill g">Connected</span>' : '<span class="pill r">Not connected</span>'}</div>
+   ${sv.ok ? "" : `<small style="color:var(--red)">${esc(sv.error)}</small>`}
+   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px">
+    <label class="f">Server URL<input class="in" id="db-url" value="${esc(sv.url || "")}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
+    <label class="f">Secret key<input class="in" id="db-key" type="password" autocomplete="off" placeholder="${sv.key_set ? "Saved · paste a new one to change it" : "Paste the secret key (sb_secret_…)"}"></label></div>
+   <div class="row"><button class="btn p" id="db-save">Save &amp; test connection</button><span id="db-msg" style="color:var(--muted)"></span></div>
+   <small style="color:var(--muted)">Find the key in Supabase → Project Settings → API Keys → <b>secret</b> key. Not the publishable / anon key. It is saved only on this computer.</small></div>`;
+}
+function bindDb(after) {
+  $("#db-save").onclick = async () => {
+    $("#db-msg").textContent = "Connecting…";
+    try {
+      const r = await api("/api/cloud", {url: v("db-url"), key: v("db-key")});
+      $("#db-msg").innerHTML = r.server.ok ? '<b style="color:var(--green)">✓ Connected</b>' : `<b style="color:var(--red)">Not connected: ${esc(r.server.error)}</b>`;
+      await refresh(); if (after) after(r.server.ok);
+    } catch (e) { $("#db-msg").innerHTML = `<b style="color:var(--red)">${esc(e.message)}</b>`; }
+  };
+}
+
+function hotelBox(id, code, title) {
+  return `<div class="card" style="border:2px solid var(--blue);gap:8px;padding:16px">
+   <label for="${id}-code" style="font-weight:600">${title || "Hotel or business code"}</label>
+   <small style="color:var(--muted)">Type the code from Talio, click Check to see which hotel or business it is, then Save.</small>
+   <div class="row"><input class="in" id="${id}-code" style="width:120px" value="${esc(code ?? "")}" placeholder="e.g. 4" inputmode="numeric">
+    <button class="btn" id="${id}-check" type="button">Check</button><button class="btn p" id="${id}-save" type="button" disabled>Save</button></div>
+   <div id="${id}-msg" style="font-weight:600;color:var(--muted)">${code != null && code !== "" ? "Saved code: " + esc(code) : "Not checked yet"}</div></div>`;
+}
+function bindHotel(id, onSave) {
+  let found = null;
+  const msg = (t, c) => { const m = $("#" + id + "-msg"); m.textContent = t; m.style.color = c; };
+  $("#" + id + "-code").oninput = () => { found = null; $("#" + id + "-save").disabled = true; msg("Not checked yet", "var(--muted)"); };
+  $("#" + id + "-check").onclick = async () => {
+    msg("Checking…", "var(--muted)");
+    try {
+      const r = await api("/api/hotel-check?code=" + encodeURIComponent(v(id + "-code")));
+      if (r.found) { found = r; $("#" + id + "-save").disabled = false; msg(`Found: ${r.id} · ${r.name}${r.active ? "" : " (inactive in Talio)"} · click Save`, "#232DA0"); }
+      else { msg(r.error, "var(--red)"); }
+    } catch (e) { msg(e.message, "var(--red)"); }
+  };
+  $("#" + id + "-save").onclick = async () => {
+    if (!found) return;
+    try { await onSave(found); $("#" + id + "-save").disabled = true; msg(`✓ Saved: ${found.id} · ${found.name}`, "var(--green)"); }
+    catch (e) { msg(e.message, "var(--red)"); }
+  };
+}
+
+function scannerForm(d) {
+  const b = d ? d.brand : "zkteco";
+  return `<div id="sf" style="display:flex;flex-direction:column;gap:14px">
+   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+    <label class="f">Brand<select class="in" id="sf-brand">${BRANDS.map(([k,l]) => `<option value="${k}" ${k === b ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="f">Scanner name<input class="in" id="sf-name" value="${esc(d ? d.name : "")}" placeholder="e.g. Staff entrance"></label>
+    <label class="f">IP address<input class="in" id="sf-host" value="${esc(d ? d.host : "")}" placeholder="192.168.1.201"></label>
+    <label class="f">Port<input class="in" id="sf-port" value="${esc(d ? d.port : 4370)}" inputmode="numeric"></label>
+    <label class="f" data-for="zkteco">Comm key<input class="in" id="sf-comm" value="${esc(d ? d.comm_key : 0)}" inputmode="numeric"></label>
+    <label class="f" data-for="hikvision suprema">Username<input class="in" id="sf-user" value="${esc(d ? d.username : "admin")}"></label>
+    <label class="f" data-for="hikvision suprema">Password<input class="in" id="sf-pass" type="password" placeholder="${d ? "Saved · type to change" : ""}"></label>
+    <label class="f" data-for="anviz">Device number<input class="in" id="sf-devno" value="${esc(d ? d.device_number : 1)}" inputmode="numeric"></label>
+   </div>
+   ${hotelBox("sfh", d ? d.hotel_id : (SETT && SETT.hotel_id), "Hotel or business for this scanner")}
+   <div class="row"><button class="btn" id="sf-test" type="button">Test scanner</button><button class="btn" id="sf-match" type="button">Check staff match</button><span id="sf-tmsg" style="color:var(--muted)"></span></div>
+   <div id="sf-res"></div>
+   <div class="row"><button class="btn p" id="sf-save" type="button">Save scanner</button><button class="btn" id="sf-cancel" type="button">Cancel</button></div></div>`;
+}
+function bindScanner(d, done, cancel) {
+  let hotel = d ? d.hotel_id : (SETT && SETT.hotel_id), confirmed = d ? d.hotel_confirmed : false, serial = d ? d.serial : "";
+  const showFor = () => { const br = v("sf-brand"); document.querySelectorAll("#sf [data-for]").forEach(el => el.style.display = el.dataset.for.split(" ").includes(br) ? "" : "none"); };
+  $("#sf-brand").onchange = () => { const br = BRANDS.find(x => x[0] === v("sf-brand")); $("#sf-port").value = br[2]; showFor(); };
+  showFor();
+  bindHotel("sfh", async (h) => { hotel = h.id; confirmed = false; $("#sf-res").innerHTML = '<div class="note a">Hotel changed. Click <b>Check staff match</b> to confirm it is the right hotel.</div>'; });
+  const body = () => ({original_id: d ? d.id : undefined, brand: v("sf-brand"), name: v("sf-name").trim(), host: v("sf-host").trim(),
+    port: v("sf-port"), comm_key: v("sf-comm"), username: v("sf-user"), password: v("sf-pass"), device_number: v("sf-devno"), hotel_id: hotel});
+  $("#sf-test").onclick = async () => {
+    $("#sf-tmsg").textContent = "Connecting to the scanner…";
+    try { const r = await api("/api/device-test", body()); const i = r.info;
+      $("#sf-tmsg").innerHTML = `<b style="color:var(--green)">✓ Connected</b> · serial ${esc(i.serial_number || "—")} · ${esc(i.users ?? "?")} users · ${esc(i.records ?? "?")} records`;
+    } catch (e) { $("#sf-tmsg").innerHTML = `<b style="color:var(--red)">Can't connect: ${esc(e.message)}</b>`; }
+  };
+  const confirmBox = (r) => {
+    if (r.ok) { confirmed = true; serial = r.serial || serial;
+      return `<div class="note g" style="background:var(--green2);color:#0B4F37"><b>Hotel check passed.</b> ${r.matched} of ${r.users} users on this scanner are employees of ${esc(r.hotel_id ?? hotel)} · ${esc(r.hotel_name || "")} (${r.pct}%). Serial ${esc(r.serial || "—")} will be locked to this hotel.</div>`; }
+    confirmed = false; serial = r.serial || serial;
+    const why = r.no_data ? `Can't compare yet: Talio has no employee numbers for this hotel, or the scanner has no users.`
+      : `<b>This looks like the wrong hotel.</b> Only ${r.matched} of ${r.users} users on this scanner are employees of ${esc(r.hotel_name || hotel)} (${r.pct}%).` +
+        (r.best_hotel_id != null && r.best_hotel_id !== hotel ? ` The best match is <b>${esc(r.best_hotel_id)} · ${esc(r.best_hotel_name || "")}</b> (${r.best_pct}%).` : "");
+    return `<div class="note" style="border:2px solid #E5A3A3;background:var(--red2);color:#7A1A1A;display:flex;flex-direction:column;gap:10px"><div>${why}</div>
+      <div class="row">${!r.no_data && r.best_hotel_id != null && r.best_hotel_id !== hotel ? `<button class="btn" id="sf-best" type="button" style="background:var(--red);color:#fff;border-color:var(--red)">Use ${esc(r.best_hotel_id)} · ${esc(r.best_hotel_name || "")}</button>` : ""}
+       <span>Type the code <b>${esc(hotel)}</b> to keep it:</span><input class="in" id="sf-typed" style="width:90px" aria-label="Type the hotel code to confirm"><button class="btn" id="sf-keep" type="button">Confirm</button></div>
+      <small>Until this is confirmed, scans from this scanner stay on this computer and are not sent to Talio.</small></div>`;
+  };
+  $("#sf-match").onclick = async () => {
+    if (hotel == null || hotel === "") { $("#sf-res").innerHTML = '<div class="note a">Check and save the hotel code first.</div>'; return; }
+    $("#sf-res").innerHTML = '<div class="note" style="background:var(--soft)">Reading the scanner users and comparing with Talio…</div>';
+    try { const r = await api("/api/device-match", body()); $("#sf-res").innerHTML = confirmBox(r);
+      if ($("#sf-best")) $("#sf-best").onclick = () => { hotel = r.best_hotel_id; $("#sfh-code").value = hotel; $("#sfh-msg").textContent = `✓ Saved: ${r.best_hotel_id} · ${r.best_hotel_name}`; $("#sf-match").click(); };
+      if ($("#sf-keep")) $("#sf-keep").onclick = () => { if (v("sf-typed").trim() === String(hotel)) { confirmed = true; $("#sf-res").innerHTML = '<div class="note g" style="background:var(--green2);color:#0B4F37">Hotel confirmed by you.</div>'; } else toast("The code doesn't match"); };
+    } catch (e) { $("#sf-res").innerHTML = `<div class="note a">${esc(e.message)}</div>`; }
+  };
+  $("#sf-cancel").onclick = () => cancel && cancel();
+  $("#sf-save").onclick = async () => {
+    if (!v("sf-name").trim() || !v("sf-host").trim()) { toast("Fill in the scanner name and IP address"); return; }
+    if (hotel == null || hotel === "") { toast("Check and save the hotel code first"); return; }
+    const payload = {...body(), hotel_confirmed: confirmed, serial: serial || ""};
+    try {
+      let r;
+      try { r = await api("/api/device-save", payload); }
+      catch (e) {
+        if (!/admin password/.test(e.message)) throw e;
+        const pw = prompt("Changing a scanner's hotel needs the admin password:"); if (pw === null) return;
+        r = await api("/api/device-save", {...payload, admin_password: pw});
+      }
+      toast(confirmed ? "Scanner saved" : "Scanner saved · scans are held until the hotel is confirmed");
+      await refresh(); done && done(r.id);
+    } catch (e) { toast("Error: " + e.message); }
+  };
+}
+
+// ---------- First-run setup ----------
+let SETUP = {step: 0};
+async function setup(first) {
+  if (!first && $("#setuppage")) return;
+  await loadSett();
+  const st = SETUP.step, ready0 = S.server.ok && SETT.hotel_id != null;
+  const steps = [["Database and hotel", "Talio key and hotel code"], ["Add a scanner", "IP address and test"], ["Start syncing", "Schedules are ready"]];
+  $("#main").innerHTML = `<div id="setuppage" class="grid" style="grid-template-columns:minmax(240px,320px) minmax(0,1fr);gap:0;background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden">
+   <div style="background:var(--ink);color:#fff;padding:32px 26px;display:flex;flex-direction:column;gap:22px">
+    <div><h1 style="color:#fff;font-size:26px">Set up in three steps</h1><p style="color:#C3C8D4;margin:8px 0 0">Connect to Talio, add your fingerprint scanner, and syncing starts on its own.</p></div>
+    ${steps.map(([t, sub], i) => `<div class="row" style="padding:10px;border-radius:10px;background:${i === st ? "#232A36" : "transparent"}"><span class="step" style="background:${i < st ? "#18A56B" : i === st ? "var(--blue)" : "#3A4150"}">${i < st ? "✓" : i + 1}</span><div><b>${t}</b><div style="font-size:12px;color:#C3C8D4">${sub}</div></div></div>`).join("")}
+   </div>
+   <div style="padding:32px 36px;display:flex;flex-direction:column;gap:18px;min-width:0">
+    ${st === 0 ? `<div><small style="color:var(--blue);font-weight:700">STEP 1 OF 3</small><h2 style="font-size:24px;margin-top:4px">Connect to the database and your hotel</h2></div>
+      ${dbCard()}${S.server.ok ? hotelBox("sh", SETT.hotel_id) : '<div class="note" style="background:var(--soft)">Connect to the database first, then enter your hotel or business code.</div>'}`
+    : st === 1 ? `<div><small style="color:var(--blue);font-weight:700">STEP 2 OF 3</small><h2 style="font-size:24px;margin-top:4px">Add your fingerprint scanner</h2><p class="sub">The scanner must be on the same network as this computer. You can skip this and add scanners later in Devices.</p></div>
+      ${S.devices.length ? `<div class="note g" style="background:var(--green2);color:#0B4F37">Scanners already added: ${S.devices.map(x => esc(x.name)).join(", ")}</div>` : ""}${scannerForm(null)}`
+    : `<div class="row"><span class="step" style="width:56px;height:56px;background:#18A56B;font-size:26px">✓</span></div>
+      <div><small style="color:var(--blue);font-weight:700">STEP 3 OF 3</small><h2 style="font-size:24px;margin-top:4px">You're all set</h2>
+      <p class="sub">Scans are pulled from your scanners every few minutes and sent to Talio on the schedule in Schedule &amp; settings.</p></div>
+      ${SETT.login.supported ? `<label class="row"><input type="checkbox" id="su-login" checked> Start Talio Time when this computer starts</label>` : ""}
+      <label class="row"><input type="checkbox" id="su-emp" checked> Download the staff list from Talio now</label>`}
+    <div class="row" style="justify-content:space-between;margin-top:auto">
+     <button class="btn" id="su-back" style="visibility:${st ? "visible" : "hidden"}">Back</button>
+     <div class="row">${st === 1 ? '<button class="btn" id="su-skip">Skip for now</button>' : ""}<button class="btn p" id="su-next" ${st === 0 && !ready0 ? "disabled" : ""}>${st === 2 ? "Open Talio Time" : "Next"}</button></div></div>
+   </div></div>`;
+  const go = (n) => { SETUP.step = n; setup(true); };
+  if (st === 0) { bindDb(() => setup(true)); if ($("#sh-code")) bindHotel("sh", async (h) => { await api("/api/settings", {hotel_id: h.id}); await loadSett(); $("#su-next").disabled = !S.server.ok; }); }
+  if (st === 1) { bindScanner(null, () => go(2), () => go(2)); $("#su-skip").onclick = () => go(2); }
+  $("#su-back").onclick = () => go(st - 1);
+  $("#su-next").onclick = async () => {
+    if (st < 2) return go(st + 1);
+    if ($("#su-login") && $("#su-login").checked) { try { await api("/api/login-item", {enabled: true}); } catch (e) {} }
+    if ($("#su-emp").checked) { try { await api("/api/jobs/download_employees/run", {}); } catch (e) {} }
+    location.hash = "#home";
+  };
+}
+
 // ---------- Devices ----------
-let DEV = "";
+let DEV = "", DEVEDIT = null;   // DEVEDIT: null = view, "new" = add, id = edit
 function devices(first) {
   if (!first && $("#devpage")) return;
   if (!DEV && S.devices.length) DEV = S.devices[0].id;
   const d = S.devices.find(x => x.id === DEV);
   const i = d ? d.info : {}, has = (c) => d && d.capabilities.includes(c);
-  $("#main").innerHTML = `<div id="devpage" class="head"><div><h1>Devices</h1><p class="sub">Fingerprint and face scanners this computer works with. Add or change them in Schedule &amp; settings → config.</p></div></div>
+  const editing = DEVEDIT === "new" ? null : S.devices.find(x => x.id === DEVEDIT);
+  $("#main").innerHTML = `<div id="devpage" class="head"><div><h1>Devices</h1><p class="sub">Fingerprint and face scanners this computer works with</p></div>
+   <button class="btn p" id="dv-add">+ Add scanner</button></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
-   <div style="display:flex;flex-direction:column;gap:12px">${S.devices.map(x => `<button class="card" data-d="${esc(x.id)}" style="text-align:left;cursor:pointer;${x.id === DEV ? "border:2px solid var(--blue)" : ""}">
+   <div style="display:flex;flex-direction:column;gap:12px">${S.devices.map(x => `<button class="card" data-d="${esc(x.id)}" style="text-align:left;cursor:pointer;${x.id === DEV && !DEVEDIT ? "border:2px solid var(--blue)" : ""}">
      <div class="head"><h2>${esc(x.name)}</h2>${x.online ? '<span class="pill g">Online</span>' : x.online === 0 ? '<span class="pill r">Offline</span>' : '<span class="pill n">Not checked</span>'}</div>
-     <div style="color:var(--sub)">${esc(x.brand)} · ${esc(x.address)} · hotel ${esc(x.hotel_id ?? "not set")}</div>${x.last_error && !x.online ? `<small style="color:var(--red)">${esc(x.last_error)}</small>` : ""}</button>`).join("") || '<div class="card">No scanners in the config yet.</div>'}</div>
-   ${d ? `<div style="grid-column:span 2;min-width:0;display:flex;flex-direction:column;gap:20px">
-    <div class="card"><div class="head"><h2>Scanner control · ${esc(d.name)}</h2><button class="btn p" data-a="info">Connect &amp; read info</button></div>
-     <div class="kv">${[["Device time", tfmt(i.device_time)],["Time difference", i.time_diff_seconds != null ? i.time_diff_seconds + " s" : "—"],["Serial number", i.serial_number],["MAC address", i.mac],["Platform / model", i.platform],["Firmware", i.firmware],["Users", i.users],["Fingerprints", i.fingerprints],["Faces", i.faces],["Attendance records", i.records]].map(([k,v]) => `<div><span>${k}</span>${esc(v ?? "—")}</div>`).join("")}</div>
+     <div style="color:var(--sub)">${esc(BRANDS.find(b => b[0] === x.brand)?.[1] || x.brand)} · ${esc(x.address)}</div>
+     <div style="font-size:13px;color:${x.hotel_confirmed ? "var(--sub)" : "var(--amber)"}">${x.hotel_confirmed ? "🔒 Locked to hotel " + esc(x.hotel_id) + (x.serial ? " · serial " + esc(x.serial) : "") : "Hotel " + esc(x.hotel_id ?? "not set") + " not confirmed · scans are held"}</div>
+     ${x.last_error && !x.online ? `<small style="color:var(--red)">${esc(x.last_error)}</small>` : ""}</button>`).join("") || '<div class="card">No scanners yet. Click "+ Add scanner".</div>'}</div>
+   <div style="grid-column:span 2;min-width:0;display:flex;flex-direction:column;gap:20px">
+   ${DEVEDIT ? `<div class="card"><h2 style="font-size:17px">${editing ? "Edit scanner · " + esc(editing.name) : "Add a scanner"}</h2>${scannerForm(editing)}</div>`
+   : d ? `<div class="card"><div class="head"><h2>Scanner control · ${esc(d.name)}</h2><div class="row"><button class="btn" id="dv-edit">Edit scanner</button><button class="btn p" data-a="info">Connect &amp; read info</button></div></div>
+     <div class="kv">${[["Device time", tfmt(i.device_time)],["Time difference", i.time_diff_seconds != null ? i.time_diff_seconds + " s" : "—"],["Serial number", i.serial_number],["MAC address", i.mac],["Platform / model", i.platform],["Firmware", i.firmware],["Users", i.users],["Fingerprints", i.fingerprints],["Faces", i.faces],["Attendance records", i.records]].map(([k,val]) => `<div><span>${k}</span>${esc(val ?? "—")}</div>`).join("")}</div>
      <div class="row"><button class="btn" data-a="download">Download attendance now</button>${has("set_time") ? '<button class="btn" data-a="sync_time">Set time from this computer</button>' : ""}${has("users") ? '<button class="btn" data-a="upload_employees">Upload employees now</button>' : ""}${has("restart") ? '<button class="btn d" data-a="restart" data-x="1">Restart scanner</button>' : ""}</div></div>
     <div class="card" style="border-color:#F1C3C3"><h2 style="color:var(--red)">Clear data on scanner</h2><p style="margin:0;color:var(--sub)">These can't be undone. You'll type the scanner name to confirm. Attendance is only cleared if every record is already in the cloud.</p>
      <div class="row">${has("clear_attendance") ? '<button class="btn d" data-a="clear_attendance" data-x="1">Clear attendance</button>' : ""}${has("templates") ? '<button class="btn d" data-a="clear_templates" data-x="1">Clear fingerprints</button>' : ""}${has("users") ? '<button class="btn d" data-a="clear_admins" data-x="1">Clear administrators</button>' : ""}${has("clear_users") ? '<button class="btn d" data-a="clear_users" data-x="1">Clear all users</button>' : ""}</div>
-     ${has("users") ? `<div class="row" style="align-items:flex-end"><label class="f">Remove one user by ID<input class="in" id="duid" placeholder="Scanner user ID"></label><button class="btn d" data-a="delete_user" data-x="1">Remove user</button></div>` : ""}</div></div>` : ""}
-  </div>`;
-  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { DEV = b.dataset.d; devices(true); });
+     ${has("users") ? `<div class="row" style="align-items:flex-end"><label class="f">Remove one user by ID<input class="in" id="duid" placeholder="Scanner user ID"></label><button class="btn d" data-a="delete_user" data-x="1">Remove user</button></div>` : ""}
+     <div class="row" style="border-top:1px solid #EEF0F3;padding-top:14px"><button class="btn d" id="dv-remove">Remove this scanner from Talio Time</button></div></div>` : ""}
+   </div></div>`;
+  $("#dv-add").onclick = () => { DEVEDIT = "new"; devices(true); };
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { DEV = b.dataset.d; DEVEDIT = null; devices(true); });
+  if (DEVEDIT) { loadSett().then(() => bindScanner(editing, (id) => { DEV = id; DEVEDIT = null; devices(true); }, () => { DEVEDIT = null; devices(true); })); return; }
+  if (!d) return;
+  $("#dv-edit").onclick = () => { DEVEDIT = d.id; devices(true); };
+  $("#dv-remove").onclick = () => { const c = prompt(`Remove ${d.name}? Its scans already saved stay in Talio. Type the scanner name "${d.name}" to confirm:`); if (c === null) return;
+    act(() => api("/api/device-remove", {id: d.id, confirm: c}), "Scanner removed").then(() => { DEV = ""; devices(true); }); };
   document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
     const body = {};
     if (b.dataset.x) { const c = prompt(`This can't be undone. Type the scanner name "${d.name}" to confirm:`); if (c === null) return; body.confirm = c; }
@@ -258,37 +437,71 @@ function devices(first) {
 
 // ---------- Settings ----------
 const DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
-const GROUPS = [["Attendance", "Scanner → this computer → cloud", ["download_attendance","upload_attendance"]],
+const GROUPS = [["Attendance: scanner → this computer → cloud", "If the internet is down, scans wait safely on this computer and go up at the next upload.", ["download_attendance","upload_attendance"]],
   ["↑ Upload to cloud", "This computer → Talio cloud", ["upload_device_users","backup_templates"]],
   ["↓ Download from cloud", "Talio cloud → this computer → scanners", ["download_employees","upload_employees","restore_templates"]],
   ["⇄ Scanner jobs", "On the local network", ["time_sync","export_attendance","delete_device_attendance"]]];
+const sw = (id, on, label) => `<button class="sw ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" id="${id}" type="button"><span></span></button>`;
 async function settings(first) {
   if (!first && $("#setpage")) { document.querySelectorAll("[data-cd]").forEach(e => e.textContent = countdown(e.dataset.cd)); return; }
-  const cfg = await api("/api/config");
-  const J = Object.fromEntries(S.jobs.map(j => [j.name, j]));
+  const [cfg] = await Promise.all([api("/api/config"), loadSett()]);
+  const J = Object.fromEntries(S.jobs.map(j => [j.name, j])), N = SETT.notify, A = SETT.attendance;
   const jobRow = (j) => `<div class="job" data-job="${j.name}">
     <button class="sw ${j.enabled ? "on" : ""}" role="switch" aria-checked="${j.enabled}" aria-label="Turn ${esc(j.label)} on or off" data-sw><span></span></button>
     <div class="t"><b>${esc(j.label)}</b><small>${j.last_message ? "Last: " + esc(j.last_message).slice(0,120) : "Not run yet"}</small></div>
-    <select class="in" data-mode style="min-height:36px"><option value="every" ${j.every_minutes ? "selected" : ""}>Every</option><option value="at" ${j.every_minutes ? "" : "selected"}>At times</option></select>
+    <select class="in" data-mode style="min-height:36px" aria-label="How often"><option value="every" ${j.every_minutes ? "selected" : ""}>Every (minutes)</option><option value="at" ${j.every_minutes ? "" : "selected"}>At times</option></select>
     <input class="in" data-val style="min-height:36px;width:220px" value="${esc(j.every_minutes ? j.every_minutes : j.at.join(", "))}" aria-label="${esc(j.label)} timing" title="Minutes, or times like 06:10, 09:10">
     <span class="days">${DAYS.map(d => `<label><input type="checkbox" value="${d}" ${j.days.includes(d) ? "checked" : ""}>${d[0].toUpperCase() + d.slice(1,3)}</label>`).join("")}</span>
     <div class="cd" data-cd="${esc(j.next || "")}" style="min-width:90px">${countdown(j.next)}</div>
     <button class="btn s" data-save>Save</button><button class="btn s" data-run>Run now</button></div>`;
   const up = J.upload_attendance;
   $("#main").innerHTML = `<div id="setpage"><h1>Schedule &amp; settings</h1><p class="sub">When each job runs, where data goes, and who gets alerts. Times use ${esc(S.timezone)}.</p></div>
-  <div class="card" style="${S.server.ok ? "" : "border:2px solid #F1C3C3"}"><div class="head"><h2>Talio cloud server</h2><span id="cst">${S.server.ok ? '<span class="pill g">Connected</span>' : '<span class="pill r">Not connected</span>'}</span></div>
-   ${S.server.ok ? "" : `<small style="color:var(--red)">${esc(S.server.error)}</small>`}
-   <form id="cf" class="row" style="align-items:flex-end" autocomplete="off">
-    <label class="f" style="flex:1 1 300px">Supabase project URL<input class="in" name="url" value="${esc(S.server.url || "")}" placeholder="https://xxxx.supabase.co"></label>
-    <label class="f" style="flex:1 1 300px">Secret key<input class="in" name="key" type="password" placeholder="${S.server.key_set ? "Saved · paste a new one to change it" : "Paste the secret key (sb_secret_…)"}"></label>
-    <button class="btn p">Save &amp; test</button></form>
-   <small style="color:var(--muted)">Find it in Supabase → Project Settings → API Keys → <b>secret</b> key (or service_role). Not the publishable / anon key. It stays on this computer only.</small></div>
-  ${GROUPS.map(([t, s, names]) => `<div class="card" style="gap:0${t === "Attendance" ? ";border:2px solid var(--blue)" : ""}"><h2 style="font-size:17px">${t}</h2><small style="color:var(--muted);margin-bottom:6px">${s}</small>
+  ${dbCard()}
+  ${S.server.ok ? hotelBox("seth", SETT.hotel_id, "Hotel or business code (default for new scanners)") : ""}
+  ${GROUPS.map(([t, s, names], gi) => `<div class="card" style="gap:0${gi === 0 ? ";border:2px solid var(--blue)" : ""}"><h2 style="font-size:17px">${t}</h2><small style="color:var(--muted);margin-bottom:6px">${s}</small>
      ${names.map(n => jobRow(J[n])).join("")}
-     ${t === "Attendance" ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ad" ${up.options.after_download ? "checked" : ""}>Also upload right after each download from the scanner</label>` : ""}</div>`).join("")}
-  <div class="card"><div class="head"><h2>Config file</h2><small style="color:var(--muted)">Scanners, Talio server, attendance rules, alerts (email, LINE). Saved with a backup copy.</small></div>
-   <textarea class="in" id="yaml" spellcheck="false" aria-label="config.yaml">${esc(cfg.text)}</textarea>
-   <div class="row"><button class="btn p" id="sy">Check &amp; save config</button></div></div>`;
+     ${gi === 0 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ad" ${up.options.after_download ? "checked" : ""}>Also upload right after each download from the scanner</label>` : ""}</div>`).join("")}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
+   <div class="card"><h2>Attendance rules</h2>
+    <label class="f">In / out comes from<select class="in" id="r-dir"><option value="auto" ${A.direction === "auto" ? "selected" : ""}>Talio decides (alternates in, out)</option><option value="device" ${A.direction === "device" ? "selected" : ""}>Scanner In / Out keys</option></select></label>
+    <label class="f">Ignore double scans within (seconds)<input class="in" id="r-dbl" value="${esc(A.double_scan_seconds)}" inputmode="numeric"></label>
+    <label class="f">First run: pull the last (days, 0 = everything)<input class="in" id="r-first" value="${esc(A.first_sync_days)}" inputmode="numeric"></label>
+    <h2 style="margin-top:6px">Employees → scanners</h2>
+    <label class="row"><input type="checkbox" id="e-add" ${SETT.employees.add !== false ? "checked" : ""}> Add new staff</label>
+    <label class="row"><input type="checkbox" id="e-upd" ${SETT.employees.update !== false ? "checked" : ""}> Update changed names</label>
+    <label class="row"><input type="checkbox" id="e-rem" ${SETT.employees.remove_left ? "checked" : ""}> Remove staff who left (also deletes their fingerprints)</label>
+    <h2 style="margin-top:6px">Export file</h2>
+    <label class="f">Folder<input class="in" id="x-folder" value="${esc(SETT.export.folder || "")}"></label>
+    <label class="f">File name (%d day, %m month, %y year)<input class="in" id="x-file" value="${esc(SETT.export.filename || "")}"></label>
+    <div class="row"><button class="btn p" id="r-save">Save rules</button></div></div>
+   <div class="card"><h2>Alerts</h2>
+    <p style="margin:0;color:var(--sub)">Send a message when:</p>
+    ${[["job_failed","A job fails"],["device_offline","A scanner is offline for more than 30 minutes"],["unmatched","Scans can't be matched to an employee"]].map(([k,l]) => `<label class="row"><input type="checkbox" class="n-on" value="${k}" ${N.on.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
+    <div class="head" style="border-top:1px solid #EEF0F3;padding-top:12px"><b>Email</b>${sw("n-em", N.email.enabled, "Email alerts on or off")}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+     <label class="f">SMTP server<input class="in" id="n-host" value="${esc(N.email.smtp_host)}" placeholder="smtp.gmail.com"></label>
+     <label class="f">Port<input class="in" id="n-port" value="${esc(N.email.smtp_port)}"></label>
+     <label class="f">Username<input class="in" id="n-user" value="${esc(N.email.username)}"></label>
+     <label class="f">Password<input class="in" id="n-pass" type="password" placeholder="${N.email.password_set ? "Saved" : ""}"></label>
+     <label class="f">From<input class="in" id="n-from" value="${esc(N.email.from)}"></label>
+     <label class="f">To (comma separated)<input class="in" id="n-to" value="${esc(N.email.to)}"></label></div>
+    <div class="head" style="border-top:1px solid #EEF0F3;padding-top:12px"><b>LINE</b>${sw("n-ln", N.line.enabled, "LINE alerts on or off")}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+     <label class="f">Channel access token<input class="in" id="n-tok" type="password" placeholder="${N.line.token_set ? "Saved" : ""}"></label>
+     <label class="f">Send to (user or group ID)<input class="in" id="n-lto" value="${esc(N.line.to)}"></label></div>
+    <div class="row"><button class="btn p" id="n-save">Save alerts</button><button class="btn" id="n-test">Send a test alert</button></div></div>
+   <div class="card"><h2>This app</h2>
+    <label class="f">Admin password (needed to change a scanner's hotel)<input class="in" id="a-pw" type="password" placeholder="${SETT.console.password_set ? "Saved · type a new one to change it" : "Not set"}"></label>
+    <div class="row"><button class="btn" id="a-pwsave">Save password</button></div>
+    ${SETT.login.supported ? `<div class="head" style="border-top:1px solid #EEF0F3;padding-top:12px"><span>Start Talio Time when this computer starts</span>${sw("a-login", SETT.login.enabled, "Start at login")}</div>` : ""}
+    ${SETT.desktop ? `<div class="row" style="border-top:1px solid #EEF0F3;padding-top:12px"><button class="btn d" id="a-quit">Stop syncing and quit</button></div>` : ""}
+    <details><summary style="cursor:pointer;color:var(--muted)">Advanced: settings file</summary>
+     <p style="color:var(--muted);font-size:12px">For support staff only. ${esc(SETT.config_path)}</p>
+     <textarea class="in" id="yaml" spellcheck="false" aria-label="Settings file">${esc(cfg.text)}</textarea>
+     <div class="row" style="margin-top:8px"><button class="btn" id="sy">Check &amp; save file</button></div></details></div>
+  </div>`;
+  bindDb(() => settings(true));
+  if ($("#seth-code")) bindHotel("seth", async (h) => { await api("/api/settings", {hotel_id: h.id}); });
   document.querySelectorAll("[data-job]").forEach(row => {
     const name = row.dataset.job, j = J[name];
     const payload = (enabled) => {
@@ -302,21 +515,33 @@ async function settings(first) {
     row.querySelector("[data-run]").onclick = () => act(() => api(`/api/jobs/${name}/run`, {}), "Started");
   });
   $("#ad").onchange = (e) => act(() => api("/api/jobs/upload_attendance", {after_download: e.target.checked}), "Saved");
-  $("#cf").onsubmit = async (e) => {
-    e.preventDefault(); const fd = new FormData(e.target);
-    try { const r = await api("/api/cloud", {url: fd.get("url"), key: fd.get("key")});
-      toast(r.server.ok ? "Saved · Talio cloud connected" : "Saved, but not connected: " + r.server.error);
-      await refresh(); settings(true);
-    } catch (err) { toast("Error: " + err.message); }
-  };
-  $("#sy").onclick = () => act(() => api("/api/config", {text: $("#yaml").value}), "Config saved").then(() => settings(true));
+  $("#r-save").onclick = () => act(() => api("/api/settings", {
+    attendance: {direction: v("r-dir"), double_scan_seconds: parseInt(v("r-dbl"), 10) || 0, first_sync_days: parseInt(v("r-first"), 10) || 0},
+    employees: {add: $("#e-add").checked, update: $("#e-upd").checked, remove_left: $("#e-rem").checked},
+    export: {folder: v("x-folder"), filename: v("x-file")}}), "Rules saved").then(() => settings(true));
+  for (const id of ["n-em", "n-ln"]) $("#" + id).onclick = (e) => { const b = e.currentTarget; b.classList.toggle("on"); b.setAttribute("aria-checked", b.classList.contains("on")); };
+  const alertBody = () => ({notify: {on: [...document.querySelectorAll(".n-on:checked")].map(i => i.value),
+    email: {enabled: $("#n-em").classList.contains("on"), smtp_host: v("n-host"), smtp_port: parseInt(v("n-port"), 10) || 587, username: v("n-user"), password: v("n-pass"), from: v("n-from"), to: v("n-to")},
+    line: {enabled: $("#n-ln").classList.contains("on"), channel_token: v("n-tok"), to: v("n-lto")}}});
+  $("#n-save").onclick = () => act(() => api("/api/settings", alertBody()), "Alerts saved").then(() => settings(true));
+  $("#n-test").onclick = () => act(async () => { await api("/api/settings", alertBody()); return api("/api/notify-test", {}); }, "Test alert sent");
+  $("#a-pwsave").onclick = () => { const pw = v("a-pw"); if (!pw) { toast("Type a password first"); return; }
+    act(() => api("/api/settings", {console_password: pw}), "Admin password saved · the app will ask for it").then(() => location.reload()); };
+  if ($("#a-login")) $("#a-login").onclick = () => act(() => api("/api/login-item", {enabled: !SETT.login.enabled}), SETT.login.enabled ? "Won't start at login" : "Will start at login").then(() => settings(true));
+  if ($("#a-quit")) $("#a-quit").onclick = () => { if (confirm("Stop syncing? Scans stay on the scanners until Talio Time is opened again.")) api("/api/service/quit", {}).then(() => { document.body.innerHTML = '<div style="padding:40px;font:16px system-ui">Talio Time has stopped. You can close this window.</div>'; }); };
+  $("#sy").onclick = () => act(() => api("/api/config", {text: $("#yaml").value}), "Settings file saved").then(() => settings(true));
 }
 
-const PAGES = {home, employees, attendance, templates, devices, settings};
-route();
-refresh();
+const PAGES = {home, employees, attendance, templates, devices, settings, setup};
+(async () => {
+  if (!location.hash) {
+    try { const st = await api("/api/settings"); if (!st.key_set || !st.devices_count) location.hash = "#setup"; } catch (e) {}
+  }
+  route();
+  refresh();
+})();
 setInterval(refresh, 5000);
-setInterval(() => document.querySelectorAll("[data-next],[data-cd]").forEach(e => { const v = e.dataset.next ?? e.dataset.cd; if (e.textContent !== "Running…") e.textContent = countdown(v); }), 1000);
+setInterval(() => document.querySelectorAll("[data-next],[data-cd]").forEach(e => { const val = e.dataset.next ?? e.dataset.cd; if (e.textContent !== "Running…") e.textContent = countdown(val); }), 1000);
 </script>
 </body>
 </html>

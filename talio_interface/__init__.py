@@ -1,3 +1,3 @@
 """Talio Time Interface: two-way sync between fingerprint/face scanners and the Talio cloud."""
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"

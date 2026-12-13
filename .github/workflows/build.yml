@@ -62,7 +62,7 @@ jobs:
           python-version: "3.12"
       - name: Tests
         run: |
-          pip install -r requirements.txt pytest pystray pillow pyinstaller
+          pip install -r requirements.txt pytest pywebview pillow pyinstaller
           python -m pytest -q
       - name: Build Talio Time.exe
         shell: bash

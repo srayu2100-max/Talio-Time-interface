@@ -49,6 +49,9 @@ class DemoDriver(Driver):
     def restart(self):
         pass
 
+    def serial(self):
+        return self.dev.options.get("demo_serial") or f"DEMO-{self.dev.id}"
+
     def list_users(self):
         counts = {}
         for t in self.st["templates"]:

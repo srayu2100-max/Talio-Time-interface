@@ -42,15 +42,16 @@ are written from their public protocols and have not been tested on real hardwar
 
    **Mac app (easiest on a Mac):** download `TalioTime-<version>-macOS-arm64.dmg` (Apple silicon, M1 and newer)
    or `-x86_64.dmg` (Intel) from the GitHub release, open it and drag **Talio Time** to Applications.
-   The first time, right-click the app → **Open** (it isn't signed by Apple yet). A **Talio** item appears
-   in the menu bar: Open console, Sync now, Pause syncing, **Start at login**, Quit. Settings are in
-   `~/Library/Application Support/Talio Time/config.yaml`, and the console opens on Schedule & settings
-   the first time so you can paste the Talio secret key.
+   The first time, right-click the app → **Open** (it isn't signed by Apple yet; if macOS still blocks it,
+   System Settings → Privacy & Security → **Open Anyway**). Talio Time opens in its own window with a
+   **setup wizard**: database key and hotel code (Check → Save), then your scanner (Test scanner, Check
+   staff match, Save). Syncing runs in the background, so closing the window keeps it going; turn on
+   **Start at login** in Schedule & settings → This app.
 
    **Windows app:** download `TalioTime-<version>-Windows-x64.zip`, unzip it (for example to
    `C:\Program Files\Talio Time`) and run **Talio Time.exe**. If Windows SmartScreen warns, click
-   **More info → Run anyway**. A Talio icon appears in the tray (bottom right): Open console, Sync now,
-   Pause syncing, **Start at login**, Quit. Settings are in `%APPDATA%\TalioTime\config.yaml`.
+   **More info → Run anyway**. It opens in its own window with the same setup wizard as the Mac app.
+   Syncing runs in the background after you close the window.
    For a server that must sync with nobody logged in, use the source install below instead
    (it runs as a Windows service-style task).
 
@@ -92,6 +93,13 @@ same punches as myHR, switch ZeeControl off.
 | Delete attendance on scanners | off | Uploads first, then clears only if every record is in Talio |
 
 ## Safety notes
+
+- **Wrong hotel protection:** each scanner gets a hotel or business code (Check → Save). *Check staff match*
+  compares the scanner's users with that hotel's employees in Talio and suggests the best match. Until the
+  hotel is confirmed, that scanner's scans stay on this computer and are not sent to Talio.
+- **Wrong scanner protection:** the scanner's serial number is locked at setup. If a different scanner answers
+  at the same IP address, syncing stops for it and an alert is sent.
+- Changing a saved scanner's hotel needs the admin password (Schedule & settings → This app).
 
 - `config.yaml` holds the Talio **secret key**: the installers restrict who can read it. Never
   put it on a shared drive or in Git.

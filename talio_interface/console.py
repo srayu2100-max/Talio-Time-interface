@@ -27,10 +27,13 @@ ACTIONS = DESTRUCTIVE | {"info", "download", "sync_time", "upload_employees", "r
 class App:
     """Everything the HTTP handlers need."""
 
-    def __init__(self, engine, scheduler):
+    def __init__(self, engine, scheduler, desktop: bool = False, on_quit=None):
         self.engine = engine
         self.sched = scheduler
+        self.desktop = desktop
+        self.on_quit = on_quit
         self._ping = (None, None, "")
+        self._hotels = (0.0, [])
 
     @property
     def cfg(self):
@@ -71,7 +74,9 @@ class App:
         for d in self.cfg.devices:
             s = self.engine.store.device_state(d.id)
             out.append({"id": d.id, "name": d.name, "brand": d.brand, "address": d.address, "hotel_id": d.hotel_id,
-                        "enabled": d.enabled, "online": s.get("online"), "last_ok": s.get("last_ok_utc"),
+                        "enabled": d.enabled, "host": d.host, "port": d.port, "comm_key": d.comm_key,
+                        "username": d.username, "device_number": d.device_number,
+                        "hotel_confirmed": d.hotel_confirmed, "serial": d.serial, "online": s.get("online"), "last_ok": s.get("last_ok_utc"),
                         "last_error": s.get("last_error"), "last_punch": s.get("last_punch_utc"),
                         "info": s.get("info") or {},
                         "capabilities": sorted(self.engine.make_driver(d).capabilities)})
@@ -104,6 +109,202 @@ class App:
         self.save_config_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
         self._ping = (None, None, "")
         return self.server_status()
+
+    # ---- form-based settings ---------------------------------------------
+    def _raw(self) -> dict:
+        return yaml.safe_load(self.cfg.path.read_text(encoding="utf-8")) or {}
+
+    def _save_raw(self, raw: dict):
+        self.save_config_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
+
+    def get_settings(self) -> dict:
+        raw, c = self._raw(), self.cfg
+        n = raw.get("notify") or {}
+        em, ln = n.get("email") or {}, n.get("line") or {}
+        login = {"supported": False, "enabled": False}
+        if self.desktop:
+            from . import desktop
+            login = {"supported": desktop.login_supported(), "enabled": desktop.login_enabled()}
+        return {
+            "site_name": c.site_name, "timezone": c.timezone, "config_path": str(c.path),
+            "hotel_id": c.hotel_id, "devices_count": len(c.devices), "key_set": bool(c.supabase_key),
+            "attendance": {"direction": c.direction, "double_scan_seconds": c.double_scan_seconds,
+                           "first_sync_days": c.first_sync_days},
+            "export": {k: c.jobs["export_attendance"].options.get(k) for k in ("folder", "filename", "days_back")},
+            "employees": {k: c.jobs["upload_employees"].options.get(k) for k in ("add", "update", "remove_left")},
+            "notify": {"on": n.get("on") or ["job_failed", "device_offline"],
+                       "email": {"enabled": bool(em.get("enabled")), "smtp_host": em.get("smtp_host", ""),
+                                 "smtp_port": em.get("smtp_port", 587), "username": em.get("username", ""),
+                                 "from": em.get("from", ""), "to": ", ".join(em.get("to") or []),
+                                 "password_set": bool(em.get("password"))},
+                       "line": {"enabled": bool(ln.get("enabled")), "to": ln.get("to", ""),
+                                "token_set": bool(ln.get("channel_token"))}},
+            "console": {"password_set": bool(c.console_password)},
+            "login": login, "desktop": self.desktop}
+
+    def update_settings(self, b: dict):
+        raw = self._raw()
+        if "site_name" in b:
+            raw["site_name"] = str(b["site_name"]).strip()
+        if "timezone" in b:
+            raw["timezone"] = str(b["timezone"]).strip()
+        if "hotel_id" in b:
+            raw["hotel_id"] = int(b["hotel_id"]) if str(b["hotel_id"]).strip() != "" else None
+        if "attendance" in b:
+            a = raw.get("attendance") or {}
+            for k in ("direction", "double_scan_seconds", "first_sync_days"):
+                if k in b["attendance"]:
+                    a[k] = b["attendance"][k]
+            raw["attendance"] = a
+        jobs = raw.get("jobs") or {}
+        for section, job, keys in (("export", "export_attendance", ("folder", "filename", "days_back")),
+                                   ("employees", "upload_employees", ("add", "update", "remove_left"))):
+            if section in b:
+                j = jobs.get(job) or {}
+                for k in keys:
+                    if k in b[section]:
+                        j[k] = b[section][k]
+                jobs[job] = j
+        raw["jobs"] = jobs
+        if "notify" in b:
+            n = raw.get("notify") or {}
+            nb = b["notify"]
+            if "on" in nb:
+                n["on"] = [x for x in nb["on"] if x in ("job_failed", "device_offline", "unmatched")]
+            em = n.get("email") or {}
+            for k, v in (nb.get("email") or {}).items():
+                if k == "to":
+                    em["to"] = [x.strip() for x in str(v).replace(";", ",").split(",") if x.strip()]
+                elif k == "password":
+                    if v:
+                        em["password"] = v
+                elif k in ("enabled", "smtp_host", "smtp_port", "username", "from"):
+                    em[k] = v
+            ln = n.get("line") or {}
+            for k, v in (nb.get("line") or {}).items():
+                if k == "channel_token":
+                    if v:
+                        ln["channel_token"] = v
+                elif k in ("enabled", "to"):
+                    ln[k] = v
+            n["email"], n["line"] = em, ln
+            raw["notify"] = n
+        if "console_password" in b and b["console_password"] is not None:
+            con = raw.get("console") or {}
+            con["password"] = str(b["console_password"])
+            raw["console"] = con
+        self._save_raw(raw)
+
+    DEVICE_FIELDS = ("id", "name", "brand", "host", "port", "hotel_id", "timezone", "username", "password",
+                     "comm_key", "device_number", "enabled", "hotel_confirmed", "serial")
+
+    def _device_dict(self, body: dict, existing: dict = None) -> dict:
+        d = dict(existing or {})
+        for k in self.DEVICE_FIELDS:
+            if k not in body:
+                continue
+            v = body[k]
+            if k == "password" and not v:
+                continue                                # blank = keep the saved password
+            if v in ("", None):
+                d.pop(k, None)
+            elif k in ("port", "hotel_id", "comm_key", "device_number"):
+                d[k] = int(v)
+            elif k in ("enabled", "hotel_confirmed"):
+                d[k] = bool(v)
+            else:
+                d[k] = v
+        if not d.get("id"):
+            import re
+            base = re.sub(r"[^a-z0-9]+", "-", str(d.get("name", "scanner")).lower()).strip("-")[:30] or "scanner"
+            ids, i, cand = {x.id for x in self.cfg.devices}, 2, base
+            while cand in ids:
+                cand, i = f"{base}-{i}", i + 1
+            d["id"] = cand
+        return d
+
+    def save_device(self, body: dict) -> str:
+        raw = self._raw()
+        devs = raw.get("devices") or []
+        orig = body.get("original_id")
+        idx = next((i for i, x in enumerate(devs) if orig and str(x.get("id")) == orig), None)
+        if orig:
+            body = {**body, "id": orig}                 # the id never changes once in use
+        old = devs[idx] if idx is not None else {}
+        if (old and "hotel_id" in body and str(body.get("hotel_id") or "") != str(old.get("hotel_id") or "")
+                and self.cfg.console_password and not hmac.compare_digest(
+                    str(body.get("admin_password") or "").encode(), self.cfg.console_password.encode())):
+            raise ConfigError("Changing a scanner's hotel needs the admin password")
+        d = self._device_dict(body, devs[idx] if idx is not None else None)
+        if idx is None:
+            devs.append(d)
+        else:
+            devs[idx] = d
+        raw["devices"] = devs
+        self._save_raw(raw)
+        return d["id"]
+
+    def remove_device(self, device_id: str):
+        raw = self._raw()
+        raw["devices"] = [x for x in (raw.get("devices") or []) if str(x.get("id")) != device_id]
+        self._save_raw(raw)
+
+    def test_device(self, body: dict) -> dict:
+        existing = None
+        if body.get("original_id"):
+            existing = next((x for x in (self._raw().get("devices") or [])
+                             if str(x.get("id")) == body["original_id"]), None)
+            body = {**body, "id": body["original_id"]}
+        d = self._device_dict(body, existing)
+        tmp = cfgmod.parse({"timezone": self.cfg.timezone, "devices": [d]}, self.cfg.path).devices[0]
+        with self.engine.make_driver(tmp) as dr:
+            info = dr.info()
+        return info
+
+    def hotel_check(self, code: str) -> dict:
+        code = str(code).strip()
+        if not code.isdigit():
+            return {"found": False, "error": "The code is a number, for example 4"}
+        for h in self.hotels():
+            if str(h.get("id")) == code:
+                return {"found": True, "id": h["id"], "name": h.get("name"), "active": bool(h.get("active", True))}
+        if not self.hotels():
+            return {"found": False, "error": "Can't read hotels: connect to the database first"}
+        return {"found": False, "error": f"No hotel or business with code {code} in Talio"}
+
+    def device_match(self, body: dict) -> dict:
+        """Connect to the scanner in the form and compare its users with the chosen hotel's staff."""
+        existing = None
+        if body.get("original_id"):
+            existing = next((x for x in (self._raw().get("devices") or [])
+                             if str(x.get("id")) == body["original_id"]), None)
+            body = {**body, "id": body["original_id"]}
+        d = self._device_dict(body, existing)
+        if d.get("hotel_id") is None:
+            raise ConfigError("Check and save the hotel code first")
+        tmp = cfgmod.parse({"timezone": self.cfg.timezone, "devices": [d]}, self.cfg.path).devices[0]
+        with self.engine.make_driver(tmp) as dr:
+            info = dr.info()
+            serial = dr.serial()
+            if "users" in dr.capabilities:
+                ids = [u.user_id for u in dr.list_users()]
+            else:
+                ids = [r["user_id"] for r in self.engine.store.find_punches(device_id=tmp.id, limit=5000)[0]]
+        m = self.engine.hotel_match(ids, int(d["hotel_id"]))
+        names = {h["id"]: h.get("name") for h in self.hotels()}
+        m.update(serial=serial, info=info, hotel_name=names.get(int(d["hotel_id"])),
+                 best_hotel_name=names.get(m["best_hotel_id"]))
+        return m
+
+    def hotels(self) -> list:
+        t, rows = self._hotels
+        if time.monotonic() - t > 300 or not rows:
+            try:
+                rows = self.engine.cloud.hotels()
+                self._hotels = (time.monotonic(), rows)
+            except Exception:
+                rows = []
+        return rows
 
     def update_job(self, name: str, body: dict):
         if name not in JOB_DEFAULTS:
@@ -190,6 +391,12 @@ def make_handler(app: App):
                                                                                 q.get("device", ""))})
                 if u.path == "/api/devices":
                     return self._send(200, app.devices())
+                if u.path == "/api/settings":
+                    return self._send(200, app.get_settings())
+                if u.path == "/api/hotel-check":
+                    return self._send(200, app.hotel_check(q.get("code", "")))
+                if u.path == "/api/hotels":
+                    return self._send(200, app.hotels())
                 if u.path == "/api/config":
                     return self._send(200, {"text": app.cfg.path.read_text(encoding="utf-8")})
                 return self._send(404, {"error": "not found"})
@@ -230,6 +437,37 @@ def make_handler(app: App):
                 if parts == ["api", "cloud"]:
                     st = app.update_cloud(str(body.get("url", "")), str(body.get("key", "")))
                     return self._send(200, {"ok": True, "server": st})
+                if parts == ["api", "settings"]:
+                    app.update_settings(body)
+                    return self._send(200, {"ok": True})
+                if parts == ["api", "device-save"]:
+                    did = app.save_device(body)
+                    app.engine.note("info", f"Scanner saved: {body.get('name') or did}")
+                    return self._send(200, {"ok": True, "id": did})
+                if parts == ["api", "device-test"]:
+                    return self._send(200, {"ok": True, "info": app.test_device(body)})
+                if parts == ["api", "device-match"]:
+                    return self._send(200, {"ok": True, **app.device_match(body)})
+                if parts == ["api", "device-remove"]:
+                    dev = app.cfg.device(str(body.get("id")))
+                    if body.get("confirm") != dev.name:
+                        return self._send(400, {"error": f"Type the scanner name '{dev.name}' to confirm"})
+                    app.remove_device(dev.id)
+                    app.engine.note("info", f"Scanner removed: {dev.name}")
+                    return self._send(200, {"ok": True})
+                if parts == ["api", "login-item"]:
+                    from . import desktop
+                    desktop.set_login(bool(body.get("enabled")))
+                    return self._send(200, {"ok": True, "enabled": desktop.login_enabled()})
+                if parts == ["api", "service", "quit"]:
+                    if not app.on_quit:
+                        return self._send(400, {"error": "Not running as the desktop service"})
+                    app.engine.note("info", "Service stopped from the app")
+                    threading.Timer(0.5, app.on_quit).start()
+                    return self._send(200, {"ok": True})
+                if parts == ["api", "notify-test"]:
+                    errs = app.engine.notifier.send("job_failed", "This is a test alert from Talio Time.")
+                    return self._send(200 if not errs else 400, {"ok": not errs, "error": "; ".join(errs)})
                 if parts == ["api", "config"]:
                     app.save_config_text(str(body.get("text", "")))
                     return self._send(200, {"ok": True})

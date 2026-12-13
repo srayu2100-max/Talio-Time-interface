@@ -12,7 +12,7 @@ a = Analysis(
            (os.path.join(ROOT, "packaging", "macos", "icon.png"), "packaging/macos")],
     hiddenimports=["talio_interface.drivers.zkteco", "talio_interface.drivers.hikvision",
                    "talio_interface.drivers.suprema", "talio_interface.drivers.anviz",
-                   "talio_interface.drivers.demo", "zk", "zk.finger", "rumps"],
+                   "talio_interface.drivers.demo", "zk", "zk.finger", "webview", "webview.platforms.cocoa"],
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)
@@ -29,7 +29,7 @@ app = BUNDLE(
         "CFBundleName": "Talio Time",
         "CFBundleDisplayName": "Talio Time",
         "CFBundleShortVersionString": VERSION,
-        "LSUIElement": True,                    # menu-bar app, no Dock icon
+        "LSUIElement": False,                   # normal app with a Dock icon and its own window
         "LSMinimumSystemVersion": "11.0",
         "NSLocalNetworkUsageDescription": "Talio Time connects to fingerprint scanners on your network.",
         "NSHumanReadableCopyright": "Talio",

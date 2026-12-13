@@ -9,7 +9,7 @@ export TALIO_VERSION="$VERSION" TALIO_ARCH="$ARCH"
 
 python3 -m venv .build-venv
 .build-venv/bin/pip install --upgrade pip >/dev/null
-.build-venv/bin/pip install -r requirements.txt rumps pyinstaller
+.build-venv/bin/pip install -r requirements.txt pywebview pyinstaller
 
 # App icon from the 1024px PNG, if present
 if [ -f packaging/macos/icon.png ] && [ ! -f packaging/macos/TalioTime.icns ]; then

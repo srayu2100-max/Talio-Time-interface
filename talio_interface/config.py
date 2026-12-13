@@ -50,6 +50,8 @@ class DeviceConfig:
     comm_key: int = 0
     device_number: int = 1          # Anviz device code
     enabled: bool = True
+    hotel_confirmed: bool = True    # False = scans are held on this computer until the hotel is confirmed
+    serial: str = ""                # scanner serial locked at setup; a different scanner at this IP is refused
     options: dict = field(default_factory=dict)
 
     @property
@@ -79,6 +81,7 @@ class JobConfig:
 class AppConfig:
     path: Path
     site_name: str
+    hotel_id: Optional[int]
     timezone: str
     supabase_url: str
     supabase_key: str
@@ -160,15 +163,17 @@ def parse(raw: dict, path: Path) -> AppConfig:
         except Exception:
             raise ConfigError(f"{where}: unknown timezone '{dtz}'")
         known = {"id", "name", "brand", "host", "port", "hotel_id", "timezone", "username", "password",
-                 "comm_key", "device_number", "enabled"}
+                 "comm_key", "device_number", "enabled", "hotel_confirmed", "serial"}
+        hotel = d.get("hotel_id", raw.get("hotel_id"))
         devices.append(DeviceConfig(
             id=did, name=str(d.get("name") or did), brand=brand, host=str(d.get("host") or ""),
             port=_int(d.get("port") or DEFAULT_PORTS[brand], f"{where}.port", 0, 65535),
-            hotel_id=_int(d["hotel_id"], f"{where}.hotel_id") if d.get("hotel_id") is not None else None,
+            hotel_id=_int(hotel, f"{where}.hotel_id") if hotel is not None else None,
             timezone=dtz, username=str(d.get("username") or ""), password=str(d.get("password") or ""),
             comm_key=_int(d.get("comm_key") or 0, f"{where}.comm_key", 0),
             device_number=_int(d.get("device_number") or 1, f"{where}.device_number", 0),
-            enabled=bool(d.get("enabled", True)),
+            enabled=bool(d.get("enabled", True)), hotel_confirmed=bool(d.get("hotel_confirmed", True)),
+            serial=str(d.get("serial") or ""),
             options={k: v for k, v in d.items() if k not in known}))
 
     jobs = {}
@@ -209,6 +214,7 @@ def parse(raw: dict, path: Path) -> AppConfig:
 
     return AppConfig(
         path=path, site_name=str(raw.get("site_name") or ""), timezone=tzname,
+        hotel_id=_int(raw["hotel_id"], "hotel_id") if raw.get("hotel_id") is not None else None,
         supabase_url=url.rstrip("/"), supabase_key=key, data_dir=data_dir,
         console_host=str(con.get("host") or "127.0.0.1"),
         console_port=_int(con.get("port") or 8765, "console.port", 1, 65535),

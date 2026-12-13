@@ -1,22 +1,28 @@
-"""Desktop app entry point (Talio Time.app on macOS).
+"""Desktop app (Talio Time.app on macOS, Talio Time.exe on Windows).
 
-Double-click to start: the sync service runs in the background, the console opens in the browser,
-and a menu-bar item (macOS) or tray icon (Windows) offers Open console, Sync now, Start at login and Quit.
-Settings live in ~/Library/Application Support/Talio Time/config.yaml (first run copies the example).
+Opening the app shows the Talio Time window. Syncing runs in a separate background process
+(`--service`), so closing the window does not stop it; "Start at login" starts that background
+process when you log in. Settings live in:
+  macOS    ~/Library/Application Support/Talio Time/config.yaml
+  Windows  %APPDATA%\\TalioTime\\config.yaml
 """
 from __future__ import annotations
 
 import os
 import plistlib
 import shutil
+import signal
 import socket
+import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
 APP_NAME = "Talio Time"
-LOGIN_ITEM = Path.home() / "Library" / "LaunchAgents" / "com.talio.time.app.plist"
+MAC_AGENT = Path.home() / "Library" / "LaunchAgents" / "com.talio.time.service.plist"
+WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def app_dir() -> Path:
@@ -31,7 +37,6 @@ def app_dir() -> Path:
 
 
 def resource(name: str) -> Path:
-    """A file shipped with the app (inside the .app bundle when frozen, repo root otherwise)."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
     return base / name
 
@@ -41,7 +46,10 @@ def ensure_config() -> tuple[Path, bool]:
     if path.exists():
         return path, False
     shutil.copyfile(resource("config.example.yaml"), path)
-    os.chmod(path, 0o600)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
     return path, True
 
 
@@ -51,87 +59,47 @@ def port_in_use(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-# ---- macOS "Start at login" ------------------------------------------------
-def app_bundle() -> Path | None:
-    exe = Path(sys.executable).resolve()
-    for p in exe.parents:
-        if p.suffix == ".app":
-            return p
-    return None
+def service_command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--service"]
+    return [sys.executable, "-m", "talio_interface.desktop", "--service"]
 
 
-def login_item_enabled() -> bool:
-    return LOGIN_ITEM.exists()
+# ---- Start at login (starts the background service) ------------------------
+def login_supported() -> bool:
+    return getattr(sys, "frozen", False) and (sys.platform == "darwin" or os.name == "nt")
 
 
-def set_login_item(on: bool):
-    if not on:
-        LOGIN_ITEM.unlink(missing_ok=True)
-        return
-    bundle = app_bundle()
-    if not bundle:
-        raise RuntimeError("Start at login works from the installed Talio Time.app only")
-    LOGIN_ITEM.parent.mkdir(parents=True, exist_ok=True)
-    with open(LOGIN_ITEM, "wb") as f:
-        plistlib.dump({"Label": "com.talio.time.app", "ProgramArguments": ["/usr/bin/open", "-a", str(bundle)],
-                       "RunAtLoad": True}, f)
+def login_enabled() -> bool:
+    if sys.platform == "darwin":
+        return MAC_AGENT.exists()
+    if os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY) as k:
+                winreg.QueryValueEx(k, APP_NAME)
+                return True
+        except OSError:
+            return False
+    return False
 
 
-def run_menu_bar(url: str, sched, stop):
-    import rumps
-
-    class Menu(rumps.App):
-        def __init__(self):
-            super().__init__(APP_NAME, title="Talio", quit_button=None)
-            self.login = rumps.MenuItem("Start at login", callback=self.toggle_login)
-            self.login.state = login_item_enabled()
-            self.pause = rumps.MenuItem("Pause syncing", callback=self.toggle_pause)
-            self.menu = [rumps.MenuItem("Open console", callback=lambda _: webbrowser.open(url)),
-                         rumps.MenuItem("Sync now", callback=self.sync), self.pause, None,
-                         self.login, None, rumps.MenuItem("Quit Talio Time", callback=self.quit)]
-
-        def sync(self, _):
-            sched.run_now("download_attendance")
-            rumps.notification(APP_NAME, "", "Downloading new scans…")
-
-        def toggle_pause(self, item):
-            sched.paused = not sched.paused
-            item.title = "Resume syncing" if sched.paused else "Pause syncing"
-            self.title = "Talio ⏸" if sched.paused else "Talio"
-
-        def toggle_login(self, item):
-            try:
-                set_login_item(not item.state)
-                item.state = login_item_enabled()
-            except Exception as e:
-                rumps.alert(APP_NAME, str(e))
-
-        def quit(self, _):
-            stop()
-            rumps.quit_application()
-
-    Menu().run()
-
-
-# ---- Windows tray icon and "Start at login" ---------------------------------
-RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-
-
-def win_login_enabled() -> bool:
-    import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, APP_NAME)
-            return True
-    except OSError:
-        return False
-
-
-def win_set_login(on: bool):
-    import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+def set_login(on: bool):
+    if not login_supported():
+        raise RuntimeError("Start at login works in the installed Talio Time app")
+    cmd = service_command()
+    if sys.platform == "darwin":
         if on:
-            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, f'"{sys.executable}"')
+            MAC_AGENT.parent.mkdir(parents=True, exist_ok=True)
+            with open(MAC_AGENT, "wb") as f:
+                plistlib.dump({"Label": "com.talio.time.service", "ProgramArguments": cmd, "RunAtLoad": True}, f)
+        else:
+            MAC_AGENT.unlink(missing_ok=True)
+        return
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, " ".join(f'"{c}"' if " " in c else c for c in cmd))
         else:
             try:
                 winreg.DeleteValue(k, APP_NAME)
@@ -139,102 +107,95 @@ def win_set_login(on: bool):
                 pass
 
 
-def run_tray(url: str, sched, stop):
-    import pystray
-    from PIL import Image
-    img = Image.open(resource("packaging/macos/icon.png"))
-
-    def toggle_pause(icon, item):
-        sched.paused = not sched.paused
-
-    def toggle_login(icon, item):
-        win_set_login(not win_login_enabled())
-
-    def quit_(icon, item):
-        stop()
-        icon.stop()
-
-    menu = pystray.Menu(
-        pystray.MenuItem("Open console", lambda i, it: webbrowser.open(url), default=True),
-        pystray.MenuItem("Sync now", lambda i, it: sched.run_now("download_attendance")),
-        pystray.MenuItem("Pause syncing", toggle_pause, checked=lambda it: sched.paused),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Start at login", toggle_login, checked=lambda it: win_login_enabled()),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit Talio Time", quit_))
-    pystray.Icon("TalioTime", img, APP_NAME, menu).run()
-
-
-def main():
+# ---- background service -------------------------------------------------------
+def run_service() -> int:
     from . import config as cfgmod
     from .__main__ import build, setup_logging
     from .console import App, serve
     from .scheduler import Scheduler
 
+    path, _ = ensure_config()
+    cfg = cfgmod.load(path)
+    if port_in_use(cfg.console_host, cfg.console_port):
+        return 0                                    # already running
+    setup_logging(cfg)
+    engine = build(cfg)
+    sched = Scheduler(engine)
+    done = threading.Event()
+    app = App(engine, sched, desktop=True, on_quit=done.set)
+    srv = serve(app)
+    sched.start()
+    engine.note("info", f"{APP_NAME} service started")
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, lambda *_: done.set())
+        except (ValueError, OSError):
+            pass
+    done.wait()
+    sched.stop()
+    srv.shutdown()
+    engine.note("info", f"{APP_NAME} service stopped")
+    return 0
+
+
+def start_service_process():
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    if os.name == "nt":
+        kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000   # detached, new group, no window
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen(service_command(), **kw)
+
+
+# ---- the window ---------------------------------------------------------------
+def run_window() -> int:
+    from . import config as cfgmod
     path, fresh = ensure_config()
     try:
         cfg = cfgmod.load(path)
     except cfgmod.ConfigError as e:
-        _fatal(f"There is a problem in {path}:\n\n{e}")
+        _alert(f"There is a problem in the settings file:\n{path}\n\n{e}")
         return 2
-    url = f"http://{cfg.console_host}:{cfg.console_port}"
-    if port_in_use(cfg.console_host, cfg.console_port):   # already running: just show it
-        webbrowser.open(url)
-        return 0
-    if cfg.console_host not in ("127.0.0.1", "localhost", "::1") and not cfg.console_password:
-        _fatal("console.host is open to the network: set console.password first (or use 127.0.0.1).")
-        return 2
-
-    setup_logging(cfg)
-    engine = build(cfg)
-    sched = Scheduler(engine)
-    srv = serve(App(engine, sched))
-    sched.start()
-    engine.note("info", f"{APP_NAME} app started · settings in {path}")
-    if fresh or not cfg.supabase_key:
-        engine.note("warn", "First run: open Schedule & settings, add the Talio secret key and your scanners, then save.")
-    webbrowser.open(url + ("/#settings" if fresh or not cfg.supabase_key else ""))
-
-    done = threading.Event()
-
-    def stop():
-        sched.stop()
-        srv.shutdown()
-        done.set()
-
-    if sys.platform == "darwin":
-        try:
-            run_menu_bar(url, sched, stop)
-            return 0
-        except Exception as e:      # no menu bar available: keep syncing without it
-            engine.note("warn", f"Menu bar not available ({e.__class__.__name__}); the service keeps running")
-    if os.name == "nt":
-        try:
-            run_tray(url, sched, stop)
-            return 0
-        except Exception as e:
-            engine.note("warn", f"Tray icon not available ({e.__class__.__name__}); the service keeps running")
+    host, port = cfg.console_host, cfg.console_port
+    if not port_in_use(host, port):
+        start_service_process()
+        for _ in range(60):
+            if port_in_use(host, port):
+                break
+            time.sleep(0.25)
+        else:
+            _alert(f"{APP_NAME} could not start its background service.\n"
+                   f"See the log in {cfg.data_dir}")
+            return 1
+    url = f"http://{host}:{port}/" + ("#settings" if fresh or not cfg.supabase_key else "#home")
     try:
-        done.wait()
-    except KeyboardInterrupt:
-        stop()
+        import webview
+        webview.create_window(APP_NAME, url, width=1380, height=900, min_size=(1024, 680),
+                              text_select=True)
+        webview.start()
+    except Exception:                               # no embedded web view: use the browser
+        webbrowser.open(url)
     return 0
 
 
-def _fatal(msg: str):
+def _alert(msg: str):
     print(msg, file=sys.stderr)
-    if os.name == "nt":
-        try:
+    try:
+        if os.name == "nt":
             import ctypes
             ctypes.windll.user32.MessageBoxW(0, msg, APP_NAME, 0x10)
-        except Exception:
-            pass
-    if sys.platform == "darwin":
-        try:
-            import rumps
-            rumps.alert(APP_NAME, msg)
-        except Exception:
-            pass
+        elif sys.platform == "darwin":
+            import json
+            subprocess.run(["osascript", "-e", f"display alert \"{APP_NAME}\" message {json.dumps(msg)}"], timeout=60)
+    except Exception:
+        pass
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if "--service" in argv:
+        return run_service()
+    return run_window()
 
 
 if __name__ == "__main__":

@@ -97,6 +97,9 @@ class HikvisionDriver(Driver):
             d["error"] = str(e)
         return d
 
+    def serial(self):
+        return self.info().get("serial_number") or None
+
     # ---- users ---------------------------------------------------------
     def list_users(self) -> list[DeviceUser]:
         sid, pos, out = uuid.uuid4().hex[:16], 0, []

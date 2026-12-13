@@ -138,6 +138,7 @@ class Engine:
         else:
             since = None
         with self.make_driver(d) as dr:
+            self.check_identity(d, dr)
             punches = dr.fetch_attendance(since)
             new = self.store.add_punches(punches)
             dr.ack_attendance(punches)
@@ -148,6 +149,36 @@ class Engine:
                 fields["last_punch_utc"] = utc_iso(latest)
         self.store.update_device_state(d.id, **fields)
         return new
+
+    def check_identity(self, d, dr):
+        """Refuse a different scanner answering at a locked scanner's address."""
+        if not d.serial:
+            return
+        got = dr.serial()
+        if got and got != d.serial:
+            msg = (f"A different scanner (serial {got}) answered at {d.address}; {d.name} is locked to serial "
+                   f"{d.serial}. Syncing stopped for this scanner until you check it in Devices.")
+            if not self.store.device_state(d.id).get("wrong_device_alerted"):
+                self.notifier.send("job_failed", msg)
+            raise JobError(msg)
+
+    def hotel_match(self, user_ids: list[str], hotel_id: int) -> dict:
+        """How many scanner user IDs are employee numbers of `hotel_id`, and which hotel fits best."""
+        ids = {str(u).strip() for u in user_ids if str(u).strip()}
+        by_hotel: dict = {}
+        for e in self.cloud.employees([]):
+            if e.employee_no and e.hotel_id is not None:
+                by_hotel.setdefault(e.hotel_id, set()).add(e.employee_no)
+        def score(h):
+            return len(ids & by_hotel.get(h, set()))
+        matched = score(hotel_id)
+        best = max(by_hotel, key=score) if by_hotel else None
+        pct = round(100 * matched / len(ids)) if ids else 0
+        best_pct = round(100 * score(best) / len(ids)) if ids and best is not None else 0
+        return {"users": len(ids), "matched": matched, "pct": pct,
+                "best_hotel_id": best, "best_pct": best_pct,
+                "ok": bool(ids) and (pct >= 50 or (best == hotel_id and matched > 0)),
+                "no_data": not ids or not any(by_hotel.values())}
 
     def _device_failed(self, d, e: Exception):
         st = self.store.device_state(d.id)
@@ -178,9 +209,10 @@ class Engine:
     def job_upload_attendance(self) -> str:
         cloud = self.cloud
         cloud.upsert_devices(self._device_rows())   # scans reference their device
+        held = [d.id for d in self.cfg.devices if not d.hotel_confirmed]
         sent = 0
         while True:
-            batch = self.store.pending_punches(500)
+            batch = self.store.pending_punches(500, exclude_devices=held)
             if not batch:
                 break
             cloud.push_punches([{
@@ -191,6 +223,10 @@ class Engine:
             sent += len(batch)
         unmatched = self.refresh_statuses()
         msg = f"sent {sent} scans"
+        for d in self.cfg.devices:
+            if not d.hotel_confirmed and self.store.pending_count_for(d.id):
+                msg += (f"; holding {self.store.pending_count_for(d.id)} scans from {d.name} until its hotel "
+                        f"is confirmed")
         if unmatched:
             msg += f", {unmatched} not matched to an employee"
             if sent:

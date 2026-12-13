@@ -83,8 +83,13 @@ class Store:
                 raise
         return new
 
-    def pending_punches(self, limit: int = 500) -> list[dict]:
-        return self._q("SELECT * FROM punches WHERE uploaded=0 ORDER BY at_utc LIMIT ?", (limit,))
+    def pending_punches(self, limit: int = 500, exclude_devices=()) -> list[dict]:
+        ex = list(exclude_devices)
+        cond = (" AND device_id NOT IN (" + ",".join("?" * len(ex)) + ")") if ex else ""
+        return self._q(f"SELECT * FROM punches WHERE uploaded=0{cond} ORDER BY at_utc LIMIT ?", ex + [limit])
+
+    def pending_count_for(self, device_id: str) -> int:
+        return self._q("SELECT COUNT(*) n FROM punches WHERE uploaded=0 AND device_id=?", (device_id,))[0]["n"]
 
     def mark_uploaded(self, keys: list[tuple]):
         with self._lock:

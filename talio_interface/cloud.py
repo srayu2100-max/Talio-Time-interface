@@ -73,6 +73,10 @@ class Cloud:
         self._req("GET", "/time_device", params={"select": "id", "limit": 1}, tries=1)
         return True
 
+    def hotels(self) -> list[dict]:
+        """Every hotel with its code (id), name and whether it is active."""
+        return self._req("GET", "/hotel", params={"select": "id,name,short_name,active", "order": "id"}).json()
+
     # ---- devices --------------------------------------------------------
     def upsert_devices(self, rows: list[dict]):
         if rows:

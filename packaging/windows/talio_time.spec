@@ -12,7 +12,7 @@ a = Analysis(
            (os.path.join(ROOT, "packaging", "macos", "icon.png"), "packaging/macos")],
     hiddenimports=["talio_interface.drivers.zkteco", "talio_interface.drivers.hikvision",
                    "talio_interface.drivers.suprema", "talio_interface.drivers.anviz",
-                   "talio_interface.drivers.demo", "zk", "zk.finger", "pystray._win32", "tzdata"],
+                   "talio_interface.drivers.demo", "zk", "zk.finger", "tzdata", "webview", "webview.platforms.edgechromium", "webview.platforms.winforms", "clr"],
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)

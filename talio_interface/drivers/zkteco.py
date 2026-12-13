@@ -90,6 +90,12 @@ class ZKTecoDriver(Driver):
             pass
         return d
 
+    def serial(self):
+        try:
+            return str(self.conn.get_serialnumber() or "").strip() or None
+        except Exception:
+            return None
+
     def restart(self):
         self.conn.restart()
         self.conn = None   # device drops the connection

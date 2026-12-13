@@ -71,6 +71,10 @@ class Driver:
     def info(self) -> dict:
         return {"brand": self.brand, "address": self.dev.address}
 
+    def serial(self):
+        """The scanner's serial number, or None if the brand can't report it."""
+        return None
+
     def list_users(self) -> list[DeviceUser]:
         self._need(USERS)
         raise NotImplementedError
