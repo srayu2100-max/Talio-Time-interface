@@ -27,7 +27,11 @@ rm -rf build dist
 # Optional signing + notarisation (set these secrets to avoid the "unidentified developer" warning)
 if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
   codesign --force --deep --options runtime --sign "$MACOS_SIGN_IDENTITY" "dist/Talio Time.app"
+else
+  # No Apple ID: ad-hoc sign the whole bundle so macOS accepts every embedded library
+  codesign --force --deep --sign - "dist/Talio Time.app"
 fi
+codesign --verify --deep --strict "dist/Talio Time.app" && echo "codesign OK"
 
 DMG="dist/TalioTime-${VERSION}-macOS-${ARCH}.dmg"
 STAGE=$(mktemp -d)
