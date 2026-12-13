@@ -47,6 +47,16 @@ are written from their public protocols and have not been tested on real hardwar
    `~/Library/Application Support/Talio Time/config.yaml`, and the console opens on Schedule & settings
    the first time so you can paste the Talio secret key.
 
+   **Windows app:** download `TalioTime-<version>-Windows-x64.zip`, unzip it (for example to
+   `C:\Program Files\Talio Time`) and run **Talio Time.exe**. If Windows SmartScreen warns, click
+   **More info → Run anyway**. A Talio icon appears in the tray (bottom right): Open console, Sync now,
+   Pause syncing, **Start at login**, Quit. Settings are in `%APPDATA%\TalioTime\config.yaml`.
+   For a server that must sync with nobody logged in, use the source install below instead
+   (it runs as a Windows service-style task).
+
+   **Linux server:** download `TalioTime-<version>-Linux-x86_64.tar.gz`, unpack, copy
+   `config.example.yaml` to `config.yaml`, then `./talio-interface -c config.yaml run`.
+
    **From source** (Python 3.10+):
    - Windows (as Administrator): `powershell -ExecutionPolicy Bypass -File install\windows\install.ps1`
    - Linux: `sudo bash install/linux/install.sh`
@@ -89,11 +99,11 @@ same punches as myHR, switch ZeeControl off.
 - Destructive scanner actions need the scanner's name typed to confirm.
 - Fingerprint templates are biometric personal data: only Talio admins can read them (RLS).
 
-## Building the Mac app
+## Building the apps
 
-Publishing a GitHub release runs `.github/workflows/build-macos.yml`, which builds the app on GitHub's
-Mac machines (Apple silicon and Intel), runs the tests and a start-up check, and attaches the two `.dmg`
-files to the release. You can also run it from the Actions tab, or locally on a Mac with
+Publishing a GitHub release runs `.github/workflows/build.yml`, which builds every version on GitHub's
+machines (Mac Apple silicon and Intel `.dmg`, Windows `.zip`, Linux `.tar.gz`, source `.zip`), runs the
+tests and a start-up check on each, and attaches all the files to the release. You can also run it from the Actions tab, or locally on a Mac with
 `bash packaging/macos/build.sh`. To remove the "unidentified developer" warning, add an Apple
 Developer ID as repository secrets (`MACOS_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID`,
 `APPLE_APP_PASSWORD`); the build then signs and notarises the app.

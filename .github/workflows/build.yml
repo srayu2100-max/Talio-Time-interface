@@ -1,0 +1,126 @@
+name: Build apps
+
+# Builds every version of Talio Time and, when a release is published, attaches them to it:
+#   TalioTime-<v>-macOS-arm64.dmg   Apple silicon Macs
+#   TalioTime-<v>-macOS-x86_64.dmg  Intel Macs
+#   TalioTime-<v>-Windows-x64.zip   Windows 10/11
+#   TalioTime-<v>-Linux-x86_64.tar.gz  Linux servers (command line)
+#   TalioTime-<v>-source.zip        source + installers
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15         # Apple silicon (M1 and newer)
+            arch: arm64
+          - runner: macos-15-intel   # Intel Macs
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: |
+          pip install -r requirements.txt pytest
+          python -m pytest -q
+      - name: Build Talio Time.app and .dmg
+        env:
+          TALIO_ARCH: ${{ matrix.arch }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: bash packaging/macos/build.sh
+      - name: Smoke test (app starts and serves the console)
+        run: |
+          "dist/Talio Time.app/Contents/MacOS/Talio Time" &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/api/status >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:8765/api/status | head -c 300
+          pkill -f "Talio Time" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TalioTime-macOS-${{ matrix.arch }}
+          path: dist/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: |
+          pip install -r requirements.txt pytest pystray pillow pyinstaller
+          python -m pytest -q
+      - name: Build Talio Time.exe
+        shell: bash
+        run: |
+          python -c "from PIL import Image; Image.open('packaging/macos/icon.png').save('packaging/windows/TalioTime.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          pyinstaller --noconfirm packaging/windows/talio_time.spec
+          V=$(python -c "import talio_interface as t; print(t.__version__)")
+          cp README.md "dist/Talio Time/README.md"
+          cd dist && 7z a -tzip "TalioTime-$V-Windows-x64.zip" "Talio Time" >/dev/null && ls -la *.zip
+      - name: Smoke test (app starts and serves the console)
+        shell: pwsh
+        run: |
+          $env:BROWSER = "none"
+          Start-Process -FilePath "dist\Talio Time\Talio Time.exe"
+          foreach ($i in 1..30) { try { Invoke-WebRequest http://127.0.0.1:8765/api/status -UseBasicParsing | Out-Null; break } catch { Start-Sleep 2 } }
+          (Invoke-WebRequest http://127.0.0.1:8765/api/status -UseBasicParsing).Content.Substring(0, 200)
+          Stop-Process -Name "Talio Time" -Force -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TalioTime-Windows-x64
+          path: dist/*.zip
+
+  linux:
+    runs-on: ubuntu-22.04        # older glibc: the build runs on more Linux versions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: |
+          pip install -r requirements.txt pytest pyinstaller
+          python -m pytest -q
+      - name: Build talio-interface (Linux) and source zip
+        run: |
+          pyinstaller --noconfirm packaging/linux/talio_interface.spec
+          V=$(python -c "import talio_interface as t; print(t.__version__)")
+          cp config.example.yaml README.md dist/talio-interface/
+          dist/talio-interface/talio-interface -c dist/talio-interface/config.example.yaml check || true
+          tar -C dist -czf "dist/TalioTime-$V-Linux-x86_64.tar.gz" talio-interface
+          git archive --format=zip --prefix=talio-time-interface/ -o "dist/TalioTime-$V-source.zip" HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TalioTime-Linux-and-source
+          path: |
+            dist/*.tar.gz
+            dist/*-source.zip
+
+  attach:
+    if: github.event_name == 'release'
+    needs: [mac, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Attach every build to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/* --clobber --repo "${{ github.repository }}"

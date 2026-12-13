@@ -1,7 +1,7 @@
 """Desktop app entry point (Talio Time.app on macOS).
 
 Double-click to start: the sync service runs in the background, the console opens in the browser,
-and on macOS a menu-bar item offers Open console, Sync now, Start at login and Quit.
+and a menu-bar item (macOS) or tray icon (Windows) offers Open console, Sync now, Start at login and Quit.
 Settings live in ~/Library/Application Support/Talio Time/config.yaml (first run copies the example).
 """
 from __future__ import annotations
@@ -113,6 +113,58 @@ def run_menu_bar(url: str, sched, stop):
     Menu().run()
 
 
+# ---- Windows tray icon and "Start at login" ---------------------------------
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def win_login_enabled() -> bool:
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, APP_NAME)
+            return True
+    except OSError:
+        return False
+
+
+def win_set_login(on: bool):
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if on:
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, f'"{sys.executable}"')
+        else:
+            try:
+                winreg.DeleteValue(k, APP_NAME)
+            except OSError:
+                pass
+
+
+def run_tray(url: str, sched, stop):
+    import pystray
+    from PIL import Image
+    img = Image.open(resource("packaging/macos/icon.png"))
+
+    def toggle_pause(icon, item):
+        sched.paused = not sched.paused
+
+    def toggle_login(icon, item):
+        win_set_login(not win_login_enabled())
+
+    def quit_(icon, item):
+        stop()
+        icon.stop()
+
+    menu = pystray.Menu(
+        pystray.MenuItem("Open console", lambda i, it: webbrowser.open(url), default=True),
+        pystray.MenuItem("Sync now", lambda i, it: sched.run_now("download_attendance")),
+        pystray.MenuItem("Pause syncing", toggle_pause, checked=lambda it: sched.paused),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Start at login", toggle_login, checked=lambda it: win_login_enabled()),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Quit Talio Time", quit_))
+    pystray.Icon("TalioTime", img, APP_NAME, menu).run()
+
+
 def main():
     from . import config as cfgmod
     from .__main__ import build, setup_logging
@@ -156,6 +208,12 @@ def main():
             return 0
         except Exception as e:      # no menu bar available: keep syncing without it
             engine.note("warn", f"Menu bar not available ({e.__class__.__name__}); the service keeps running")
+    if os.name == "nt":
+        try:
+            run_tray(url, sched, stop)
+            return 0
+        except Exception as e:
+            engine.note("warn", f"Tray icon not available ({e.__class__.__name__}); the service keeps running")
     try:
         done.wait()
     except KeyboardInterrupt:
@@ -165,6 +223,12 @@ def main():
 
 def _fatal(msg: str):
     print(msg, file=sys.stderr)
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, msg, APP_NAME, 0x10)
+        except Exception:
+            pass
     if sys.platform == "darwin":
         try:
             import rumps
