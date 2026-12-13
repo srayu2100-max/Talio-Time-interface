@@ -1,0 +1,4 @@
+pyzk>=0.9
+requests>=2.31
+PyYAML>=6.0
+tzdata>=2024.1

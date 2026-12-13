@@ -1,0 +1,8 @@
+config.yaml
+config.yaml.bak
+data/
+export/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

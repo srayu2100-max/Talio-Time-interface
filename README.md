@@ -1,0 +1,93 @@
+# Talio Time Interface
+
+Runs on a PC or server on the same network as your fingerprint / face scanners and keeps them in
+sync with the Talio cloud (Supabase):
+
+```
+ Scanner ──(LAN)──▶ this computer ──(internet)──▶ Talio cloud
+   scans  ─────────▶  saved locally  ────────────▶  device_punch → clock_event
+   staff  ◀─────────  employee list  ◀────────────  employee
+   fingerprints ────▶ backup  ───────────────────▶  biometric_template
+```
+
+If the internet is down, scans wait in the local database and go up at the next upload.
+A web console on `http://127.0.0.1:8765` shows everything and lets you run jobs by hand.
+
+## What each scanner brand supports
+
+| | ZKTeco | Hikvision | Suprema | Anviz |
+|---|---|---|---|---|
+| How it connects | ZK protocol, port 4370 | ISAPI (HTTP), port 80 | BioStar 2 server API | TC_B protocol, port 5010 |
+| Download attendance | ✓ | ✓ | ✓ | ✓ |
+| Time sync | ✓ | ✓ | (BioStar syncs) | ✓ |
+| Employees → scanner (add / rename / remove) | ✓ | ✓ | – | – |
+| Fingerprint backup & copy to other scanners | ✓ | – | – | – |
+| Face templates | stay on the scanner | stay on the scanner | – | – |
+| Restart / clear data | ✓ | users only | – | – |
+
+ZKTeco is the most complete because that is your SOHUAHIN scanner. Hikvision, Suprema and Anviz
+are written from their public protocols and have not been tested on real hardware yet: run
+`test-device` on them first.
+
+## Setup
+
+1. **Talio cloud** – apply `supabase/migrations/20261213120000_time_interface.sql` to the Talio
+   Supabase project (SQL editor, or `supabase db push`). It adds the scanner tables, admin-only
+   access rules and the trigger that turns scans into `clock_event` rows.
+2. **Employee numbers** – the user ID on the scanner must equal `employee.employee_no` in Talio
+   (for example `630119`). Scans from IDs Talio doesn't know are kept as *Not matched*; they are
+   matched automatically as soon as the employee number is filled in. For IDs that can't match,
+   add a row to `device_user_map`.
+3. **Install** on the computer next to the scanners (Python 3.10+):
+   - Windows (as Administrator): `powershell -ExecutionPolicy Bypass -File install\windows\install.ps1`
+   - Linux: `sudo bash install/linux/install.sh`
+   - macOS: `bash install/macos/install.sh`
+4. **Configure** – edit `config.yaml` (created from `config.example.yaml`): the Talio secret key
+   (or set `TALIO_SUPABASE_KEY`), each scanner's IP, port and `hotel_id`, and the schedules.
+5. **Check** before going live:
+   ```
+   .venv/bin/python -m talio_interface check                 # config + Talio connection
+   .venv/bin/python -m talio_interface test-device sohuahin-1 # reads the scanner, changes nothing
+   ```
+   (On Windows use `.venv\Scripts\python.exe`.)
+
+## Moving over from ZeeControl
+
+Run both side by side for a few days, but **turn off "Delete TA after download" in ZeeControl**
+first: otherwise ZeeControl may wipe scans before this software reads them. When Talio shows the
+same punches as myHR, switch ZeeControl off.
+
+## Jobs
+
+| Job | Default | What it does |
+|---|---|---|
+| Attendance: scanner → computer | every 5 min | Pull new scans from every scanner |
+| Attendance: computer → cloud | 06:10 09:10 11:10 15:10 18:10 23:10, and after each download | Send waiting scans to Talio |
+| Employees from cloud | 02:00 | Download the staff list |
+| Employees → scanners | 02:05 | Add new staff, update names; removing leavers is off by default |
+| Scanner user list → cloud | 02:15 | Who is enrolled where, with fingerprint counts |
+| Fingerprints & faces → cloud | 02:30 | Back up fingerprint templates |
+| Fingerprints from cloud → scanners | off | Fill a new / replaced scanner without re-enrolling |
+| Time sync | 23:00 | Set scanner clocks from this computer |
+| Export attendance file | off | CSV per day (e.g. `D:/BackupTime/TA_131226.csv`) |
+| Delete attendance on scanners | off | Uploads first, then clears only if every record is in Talio |
+
+## Safety notes
+
+- `config.yaml` holds the Talio **secret key**: the installers restrict who can read it. Never
+  put it on a shared drive or in Git.
+- The console listens on 127.0.0.1 only. To open it to the network set `console.password`.
+- Destructive scanner actions need the scanner's name typed to confirm.
+- Fingerprint templates are biometric personal data: only Talio admins can read them (RLS).
+
+## Commands
+
+```
+python -m talio_interface run                     # service + console (what the installers start)
+python -m talio_interface once download_attendance
+python -m talio_interface test-device <id>
+python -m talio_interface check
+python -m pytest                                  # tests
+```
+
+Try it without a scanner: add a device with `brand: demo`.

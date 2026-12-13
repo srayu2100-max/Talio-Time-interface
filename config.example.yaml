@@ -1,0 +1,115 @@
+# Talio Time Interface configuration
+# Copy this file to config.yaml and fill in the values marked [ ].
+
+site_name: "SO/ Sofitel Hua Hin"
+timezone: Asia/Bangkok          # scanner clocks are read in this time zone
+
+# Talio cloud (Supabase). Use the project's SECRET / service-role key: this program
+# runs on a trusted computer and writes for every employee.
+# Safer: leave key empty and set the environment variable TALIO_SUPABASE_KEY instead.
+supabase:
+  url: https://fanxtlynaooxywfgtird.supabase.co
+  key: ""                       # [ secret key ]
+
+data_dir: ./data                # local database, logs
+
+console:
+  host: 127.0.0.1               # only this computer can open the console
+  port: 8765                    # open http://127.0.0.1:8765
+  password: ""                  # set one to require a login (required if host is not 127.0.0.1)
+
+attendance:
+  direction: auto               # auto = Talio alternates in/out; device = use the scanner's In/Out keys
+  double_scan_seconds: 60       # a second scan by the same person within this many seconds is ignored
+  first_sync_days: 7            # first run: pull this many days of history (0 = everything)
+
+devices:
+  - id: sohuahin-1              # short code, letters/digits/-/_ only; never change it once in use
+    name: SOHUAHIN
+    brand: zkteco               # zkteco | hikvision | suprema | anviz | demo
+    host: 10.153.49.49
+    port: 4370
+    comm_key: 0                 # ZKTeco communication password (0 if none)
+    hotel_id: 4                 # Talio hotel id: 4 = So Sofitel Hua Hin
+
+  # - id: lobby-hik
+  #   name: Lobby Hikvision
+  #   brand: hikvision
+  #   host: 192.168.1.64
+  #   port: 80
+  #   username: admin
+  #   password: "[ device password ]"
+  #   hotel_id: 4
+  #
+  # - id: biostar
+  #   name: BioStar server
+  #   brand: suprema            # reads events from a BioStar 2 server
+  #   host: 192.168.1.10
+  #   port: 443
+  #   username: admin
+  #   password: "[ BioStar password ]"
+  #   hotel_id: 4
+  #   device_ids: []            # optional: only these BioStar device ids
+  #
+  # - id: anviz-1
+  #   name: Back office Anviz
+  #   brand: anviz
+  #   host: 192.168.1.30
+  #   port: 5010
+  #   device_number: 1          # the device code set on the Anviz
+  #   hotel_id: 4
+
+# Schedules. Use either every_minutes or at: [times]. days defaults to every day.
+jobs:
+  download_attendance:          # scanner -> this computer
+    enabled: true
+    every_minutes: 5
+  upload_attendance:            # this computer -> cloud
+    enabled: true
+    at: ["06:10", "09:10", "11:10", "15:10", "18:10", "23:10"]
+    after_download: true        # also upload straight after each download
+  download_employees:           # cloud -> this computer
+    enabled: true
+    at: ["02:00"]
+  upload_employees:             # this computer -> scanners
+    enabled: true
+    at: ["02:05"]
+    add: true
+    update: true
+    remove_left: false          # true = delete staff who left (and their fingerprints) from scanners
+  upload_device_users:          # scanner user list -> cloud
+    enabled: true
+    at: ["02:15"]
+  backup_templates:             # fingerprints -> cloud
+    enabled: true
+    at: ["02:30"]
+  restore_templates:            # fingerprints from cloud -> scanners (fills staff with none)
+    enabled: false
+    at: ["03:00"]
+  time_sync:
+    enabled: true
+    at: ["23:00"]
+  export_attendance:
+    enabled: false
+    at: ["23:30"]
+    folder: "D:/BackupTime"
+    filename: "TA_%d%m%y.csv"   # %d day, %m month, %y year
+    days_back: 1
+  delete_device_attendance:     # only clears when every record is already in the cloud
+    enabled: false
+    at: ["04:00"]
+
+notify:
+  on: [job_failed, device_offline]     # add: unmatched
+  email:
+    enabled: false
+    smtp_host: smtp.gmail.com
+    smtp_port: 587
+    username: ""
+    password: ""
+    from: ""
+    to: []
+  line:                         # LINE Messaging API (LINE Notify has closed)
+    enabled: false
+    channel_token: ""
+    to: ""                      # user ID or group ID that receives the alerts

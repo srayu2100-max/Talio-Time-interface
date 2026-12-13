@@ -1,0 +1,432 @@
+"""The jobs: moving attendance, employees and templates between scanners, this computer and the cloud."""
+from __future__ import annotations
+
+import base64
+import csv
+import json as _json
+import logging
+import socket
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import drivers as drv
+from .cloud import Cloud
+from .config import AppConfig
+from .drivers.base import (ATTENDANCE, CLEAR_ATTENDANCE, SET_TIME, TEMPLATES, USERS, Driver)
+from .drivers.zkteco import fit_name
+from .models import DeviceUser, Template, utc_iso
+from .notify import Notifier
+from .store import Store, now_utc
+
+log = logging.getLogger("talio")
+OVERLAP = timedelta(minutes=10)        # re-read a little before the last scan; duplicates are dropped
+OFFLINE_ALERT_AFTER = timedelta(minutes=30)
+
+
+class JobError(RuntimeError):
+    pass
+
+
+class Engine:
+    def __init__(self, cfg: AppConfig, store: Store, cloud_factory: Callable[[], Cloud] = None,
+                 driver_factory: Callable = drv.make_driver, notifier: Notifier = None):
+        self.cfg = cfg
+        self.store = store
+        self._cloud_factory = cloud_factory or (lambda: Cloud(cfg.supabase_url, cfg.supabase_key))
+        self._cloud = None
+        self.make_driver = driver_factory
+        self.notifier = notifier or Notifier(cfg.notify, cfg.site_name)
+        self.lock = threading.RLock()          # one job / device action at a time
+        self.running: Optional[str] = None
+
+    @property
+    def cloud(self) -> Cloud:
+        if self._cloud is None:
+            self._cloud = self._cloud_factory()
+        return self._cloud
+
+    def reload(self, cfg: AppConfig):
+        with self.lock:
+            self.cfg = cfg
+            self._cloud = None
+            self.notifier = Notifier(cfg.notify, cfg.site_name)
+
+    def note(self, level: str, msg: str):
+        self.store.log(level, msg)
+        getattr(log, "warning" if level == "warn" else level if level in ("info", "error") else "info")(msg)
+
+    def devices(self, cap: str = None) -> list:
+        out = []
+        for d in self.cfg.devices:
+            if not d.enabled:
+                continue
+            if cap and cap not in self.make_driver(d).capabilities:
+                continue
+            out.append(d)
+        return out
+
+    # ---- running jobs ---------------------------------------------------
+    JOBS = ("download_attendance", "upload_attendance", "download_employees", "upload_employees",
+            "upload_device_users", "backup_templates", "restore_templates", "time_sync", "export_attendance",
+            "delete_device_attendance")
+
+    def run(self, name: str, manual: bool = False) -> tuple[bool, str]:
+        if name not in self.JOBS:
+            raise KeyError(name)
+        with self.lock:
+            self.running = name
+            started, t0 = now_utc(), time.monotonic()
+            try:
+                msg = getattr(self, "job_" + name)()
+                ok = True
+            except Exception as e:
+                ok, msg = False, str(e) or e.__class__.__name__
+                log.exception("Job %s failed", name)
+            finally:
+                self.running = None
+            label = self.cfg.jobs[name].label
+            self.store.set_job_state(name, ok, msg, round(time.monotonic() - t0, 1), started)
+            self.note("info" if ok else "error", f"{label}{' (manual)' if manual else ''}: {msg}")
+            if not ok:
+                self.notifier.send("job_failed", f"{label} failed: {msg}")
+            return ok, msg
+
+    def _per_device(self, cap: str, fn) -> str:
+        parts, errors = [], []
+        devs = self.devices(cap)
+        if not devs:
+            return f"No scanner supports this ({cap.replace('_', ' ')})"
+        for d in devs:
+            try:
+                parts.append(f"{d.name}: {fn(d)}")
+            except Exception as e:
+                log.exception("%s failed on %s", cap, d.id)
+                errors.append(f"{d.name}: {e}")
+        if errors:
+            raise JobError("; ".join(parts + errors))
+        return "; ".join(parts)
+
+    # ---- attendance -----------------------------------------------------
+    def job_download_attendance(self) -> str:
+        parts, errors = [], []
+        for d in self.devices(ATTENDANCE):
+            try:
+                parts.append(f"{d.name}: {self.download_device(d)} new")
+            except Exception as e:
+                errors.append(f"{d.name}: {e}")
+                self._device_failed(d, e)
+        msg = "; ".join(parts + errors) or "No scanners set up"
+        up = self.cfg.jobs["upload_attendance"]
+        if up.enabled and up.options.get("after_download") and self.store.waiting_count():
+            try:
+                msg += " · " + self.job_upload_attendance()
+            except Exception as e:
+                msg += f" · upload failed: {e}"
+        if errors:
+            raise JobError(msg)
+        return msg
+
+    def download_device(self, d) -> int:
+        st = self.store.device_state(d.id)
+        if st.get("last_punch_utc"):
+            since = datetime.fromisoformat(st["last_punch_utc"]) - OVERLAP
+        elif self.cfg.first_sync_days:
+            since = datetime.now(timezone.utc) - timedelta(days=self.cfg.first_sync_days)
+        else:
+            since = None
+        with self.make_driver(d) as dr:
+            punches = dr.fetch_attendance(since)
+            new = self.store.add_punches(punches)
+            dr.ack_attendance(punches)
+        fields = dict(online=1, last_ok_utc=now_utc(), last_error=None, offline_alerted=0)
+        if punches:
+            latest = max(p.at for p in punches)
+            if not st.get("last_punch_utc") or latest > datetime.fromisoformat(st["last_punch_utc"]):
+                fields["last_punch_utc"] = utc_iso(latest)
+        self.store.update_device_state(d.id, **fields)
+        return new
+
+    def _device_failed(self, d, e: Exception):
+        st = self.store.device_state(d.id)
+        self.store.update_device_state(d.id, online=0, last_error=str(e), last_error_utc=now_utc())
+        last_ok = st.get("last_ok_utc")
+        down_since = datetime.fromisoformat(last_ok) if last_ok else None
+        if (not st.get("offline_alerted") and down_since
+                and datetime.now(timezone.utc) - down_since > OFFLINE_ALERT_AFTER):
+            self.notifier.send("device_offline", f"Scanner {d.name} ({d.address}) can't be reached: {e}")
+            self.store.update_device_state(d.id, offline_alerted=1)
+
+    def _device_rows(self) -> list[dict]:
+        rows = []
+        for d in self.cfg.devices:
+            st = self.store.device_state(d.id)
+            info = st.get("info") or {}
+            rows.append({"id": d.id, "name": d.name, "brand": d.brand, "hotel_id": d.hotel_id, "host": d.host,
+                         "port": d.port, "agent_host": socket.gethostname(),
+                         "last_seen_at": st.get("last_ok_utc"), "last_error": st.get("last_error"),
+                         "last_status": "online" if st.get("online") else ("offline" if st.get("online") == 0
+                                                                            else "unknown"),
+                         "users_count": info.get("users"), "fingerprints_count": info.get("fingerprints"),
+                         "faces_count": info.get("faces"), "records_count": info.get("records"),
+                         "double_scan_seconds": self.cfg.double_scan_seconds,
+                         "updated_at": now_utc()})
+        return rows
+
+    def job_upload_attendance(self) -> str:
+        cloud = self.cloud
+        cloud.upsert_devices(self._device_rows())   # scans reference their device
+        sent = 0
+        while True:
+            batch = self.store.pending_punches(500)
+            if not batch:
+                break
+            cloud.push_punches([{
+                "device_id": r["device_id"], "device_user_id": r["user_id"], "punched_at": r["at_utc"],
+                "direction": r["direction"] if self.cfg.direction == "device" else None,
+                "verify_mode": r["verify"], "raw": _json.loads(r["raw"] or "{}")} for r in batch])
+            self.store.mark_uploaded([(r["device_id"], r["user_id"], r["at_utc"]) for r in batch])
+            sent += len(batch)
+        unmatched = self.refresh_statuses()
+        msg = f"sent {sent} scans"
+        if unmatched:
+            msg += f", {unmatched} not matched to an employee"
+            if sent:
+                self.notifier.send("unmatched", f"{unmatched} scans could not be matched to a Talio employee. "
+                                                f"Check employee numbers in Talio.")
+        return msg
+
+    def refresh_statuses(self, days: int = 3) -> int:
+        since = utc_iso(datetime.now(timezone.utc) - timedelta(days=days))
+        need = self.store.punches_needing_status(since)
+        if not need:
+            return 0
+        found = self.cloud.punch_statuses(sorted({r["device_id"] for r in need}), since)
+        rows = [(found[(r["device_id"], r["user_id"], r["at_utc"])], r["device_id"], r["user_id"], r["at_utc"])
+                for r in need if (r["device_id"], r["user_id"], r["at_utc"]) in found]
+        self.store.set_cloud_status(rows)
+        return sum(1 for r in rows if r[0] == "unmatched")
+
+    # ---- employees ------------------------------------------------------
+    def job_download_employees(self) -> str:
+        hotels = sorted({d.hotel_id for d in self.cfg.devices if d.hotel_id is not None})
+        emps = self.cloud.employees(hotels)
+        self.store.replace_employees(emps)
+        active = sum(1 for e in emps if e.active)
+        no_number = sum(1 for e in emps if e.active and not e.employee_no)
+        msg = f"{active} active, {len(emps) - active} left"
+        if no_number:
+            msg += f", {no_number} active staff have no employee number in Talio and can't go to scanners"
+        return msg
+
+    def employee_plan(self, d) -> list[dict]:
+        """What 'Employees → scanners' would change on one scanner."""
+        emps = self.store.employees(d.hotel_id) if d.hotel_id is not None else self.store.employees()
+        on_dev = {u["user_id"]: u for u in self.store.device_users(d.id)}
+        rows, seen = [], set()
+        for e in emps:
+            if not e.employee_no:
+                continue
+            seen.add(e.employee_no)
+            u = on_dev.get(e.employee_no)
+            name = fit_name(e.full_name)
+            if e.active and not u:
+                change = "add"
+            elif e.active and (u.get("name") or "") != name:
+                change = "update"
+            elif not e.active and u:
+                change = "remove"
+            elif not e.active:
+                continue
+            else:
+                change = "ok"
+            rows.append({"employee_no": e.employee_no, "name": name, "talio_name": e.full_name,
+                         "department": e.department, "position": e.position,
+                         "talio": "Active" if e.active else f"Left {e.left_on or ''}".strip(),
+                         "on_scanner": bool(u), "scanner_name": (u or {}).get("name"),
+                         "fingerprints": (u or {}).get("fingerprints") or 0, "has_face": bool((u or {}).get("has_face")),
+                         "privilege": int((u or {}).get("privilege") or 0), "change": change})
+        for uid, u in on_dev.items():
+            if uid not in seen:
+                rows.append({"employee_no": uid, "name": u.get("name"), "talio_name": None, "department": "",
+                             "position": "", "talio": "Not in Talio", "on_scanner": True,
+                             "scanner_name": u.get("name"), "fingerprints": u.get("fingerprints") or 0,
+                             "has_face": bool(u.get("has_face")), "change": "not_in_talio"})
+        return rows
+
+    def refresh_device_users(self, d, dr: Driver = None) -> list[DeviceUser]:
+        if dr is None:
+            with self.make_driver(d) as dr2:
+                users = dr2.list_users()
+        else:
+            users = dr.list_users()
+        self.store.replace_device_users(d.id, users)
+        return users
+
+    def job_upload_employees(self, device_id: str = None, only: list[str] = None) -> str:
+        o = self.cfg.jobs["upload_employees"].options
+        do = {"add": o.get("add", True), "update": o.get("update", True), "remove": o.get("remove_left", False)}
+
+        def one(d):
+            if d.hotel_id is None and not o.get("allow_no_hotel"):
+                return "skipped: set hotel_id for this scanner first"
+            counts = {"add": 0, "update": 0, "remove": 0}
+            with self.make_driver(d) as dr:
+                self.refresh_device_users(d, dr)
+                for row in self.employee_plan(d):
+                    ch = row["change"]
+                    if ch not in counts or not do[ch] or (only and row["employee_no"] not in only):
+                        continue
+                    if ch == "remove":
+                        dr.delete_user(row["employee_no"])
+                    else:
+                        # keep an existing scanner admin's rights when only the name changes
+                        dr.set_user(DeviceUser(user_id=row["employee_no"], name=row["name"],
+                                               privilege=row.get("privilege", 0)))
+                    counts[ch] += 1
+                self.refresh_device_users(d, dr)
+            return f"added {counts['add']}, updated {counts['update']}, removed {counts['remove']}"
+
+        if device_id:
+            return one(self.cfg.device(device_id))
+        return self._per_device(USERS, one)
+
+    def job_upload_device_users(self) -> str:
+        def one(d):
+            users = self.refresh_device_users(d)
+            self.cloud.replace_device_users(d.id, [
+                {"device_id": d.id, "device_user_id": u.user_id, "name": u.name, "privilege": u.privilege,
+                 "fingerprints": u.fingerprints, "has_face": u.has_face, "updated_at": now_utc()} for u in users])
+            return f"{len(users)} users sent"
+        self.cloud.upsert_devices(self._device_rows())
+        return self._per_device(USERS, one)
+
+    # ---- fingerprint & face templates ----------------------------------
+    def job_backup_templates(self) -> str:
+        def one(d):
+            if d.hotel_id is None:
+                return "skipped: set hotel_id for this scanner first"
+            with self.make_driver(d) as dr:
+                tpls = dr.get_templates()
+            self.cloud.upsert_templates([
+                {"hotel_id": d.hotel_id, "device_user_id": t.user_id, "kind": t.kind, "finger_index": t.index,
+                 "template": base64.b64encode(t.data).decode(), "valid": t.valid, "size": len(t.data),
+                 "source_device_id": d.id, "device_brand": d.brand, "updated_at": now_utc()} for t in tpls])
+            self.store.record_templates(d.id, [(t.user_id, t.kind, t.index, len(t.data)) for t in tpls])
+            return f"{len(tpls)} templates backed up"
+        self.cloud.upsert_devices(self._device_rows())
+        return self._per_device(TEMPLATES, one)
+
+    def job_restore_templates(self, device_id: str = None) -> str:
+        def one(d):
+            if d.hotel_id is None:
+                return "skipped: set hotel_id for this scanner first"
+            by_user: dict = {}
+            for r in self.cloud.templates(d.hotel_id, d.brand):
+                if r.get("kind") == "finger":
+                    by_user.setdefault(r["device_user_id"], []).append(
+                        Template(r["device_user_id"], "finger", int(r["finger_index"]),
+                                 base64.b64decode(r["template"]), int(r.get("valid") or 1)))
+            done = 0
+            with self.make_driver(d) as dr:
+                for u in self.refresh_device_users(d, dr):
+                    if u.fingerprints == 0 and u.user_id in by_user:
+                        dr.save_templates(u, by_user[u.user_id])
+                        done += 1
+                self.refresh_device_users(d, dr)
+            return f"fingerprints copied for {done} staff"
+        if device_id:
+            return one(self.cfg.device(device_id))
+        return self._per_device(TEMPLATES, one)
+
+    # ---- housekeeping ---------------------------------------------------
+    def job_time_sync(self) -> str:
+        def one(d):
+            with self.make_driver(d) as dr:
+                dr.set_time(datetime.now(dr.tz))
+            return "time set"
+        return self._per_device(SET_TIME, one)
+
+    def job_export_attendance(self) -> str:
+        o = self.cfg.jobs["export_attendance"].options
+        folder = Path(str(o.get("folder") or "./export")).expanduser()
+        if not folder.is_absolute():
+            folder = self.cfg.path.parent / folder
+        folder.mkdir(parents=True, exist_ok=True)
+        today = datetime.now(self.cfg.tz).date()
+        start = today - timedelta(days=int(o.get("days_back", 1)))
+        rows = self.store.punches_between_local(start.isoformat(), today.isoformat())
+        name = datetime.now(self.cfg.tz).strftime(str(o.get("filename") or "TA_%d%m%y.csv"))
+        path = folder / name
+        names = {d.id: d.name for d in self.cfg.devices}
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["employee_no", "date", "time", "device", "in_out", "verified_by", "cloud_status"])
+            for r in rows:
+                dt = datetime.fromisoformat(r["at_local"])
+                w.writerow([r["user_id"], dt.strftime("%d/%m/%Y"), dt.strftime("%H:%M:%S"),
+                            names.get(r["device_id"], r["device_id"]), r["direction"] or "", r["verify"] or "",
+                            r["cloud_status"] or ("waiting" if not r["uploaded"] else "sent")])
+        return f"{len(rows)} scans saved to {path}"
+
+    def safe_clear_attendance(self, d) -> str:
+        """Clear a scanner's attendance only if every record on it is already in the cloud."""
+        with self.make_driver(d) as dr:
+            punches = dr.fetch_attendance(None)
+            if self.store.add_punches(punches) or self.store.waiting_count():
+                self.job_upload_attendance()       # make sure the latest scans are in the cloud first
+            missing = [p for p in punches if not (self.store.has_punch(p.key) or {}).get("uploaded")]
+            if missing:
+                return f"not cleared: {len(missing)} of {len(punches)} records are not in the cloud yet"
+            dr.clear_attendance()
+        return f"cleared {len(punches)} records (all were already in the cloud)"
+
+    def job_delete_device_attendance(self) -> str:
+        return self._per_device(CLEAR_ATTENDANCE, self.safe_clear_attendance)
+
+    # ---- one-off device actions from the console ------------------------
+    def device_action(self, device_id: str, action: str, user_id: str = "") -> str:
+        d = self.cfg.device(device_id)
+        with self.lock:
+            if action == "info":
+                with self.make_driver(d) as dr:
+                    info = dr.info()
+                info["capabilities"] = sorted(dr.capabilities)
+                self.store.update_device_state(d.id, info=info, online=1, last_ok_utc=now_utc())
+                return "ok"
+            if action == "download":
+                return f"{self.download_device(d)} new scans"
+            if action == "sync_time":
+                with self.make_driver(d) as dr:
+                    dr.set_time(datetime.now(dr.tz))
+                return "device time set from this computer"
+            if action == "read_users":
+                return f"{len(self.refresh_device_users(d))} users on the scanner"
+            if action == "upload_employees":
+                return self.job_upload_employees(device_id)
+            if action == "restore_templates":
+                return self.job_restore_templates(device_id)
+            if action == "clear_attendance":
+                return self.safe_clear_attendance(d)
+            with self.make_driver(d) as dr:
+                if action == "restart":
+                    dr.restart()
+                    return "restarting"
+                if action == "clear_templates":
+                    dr.clear_templates()
+                    return "fingerprints cleared"
+                if action == "clear_admins":
+                    dr.clear_admins()
+                    return "administrators changed to normal users"
+                if action == "clear_users":
+                    dr.clear_users()
+                    self.store.replace_device_users(d.id, [])
+                    return "all users removed"
+                if action == "delete_user":
+                    if not user_id:
+                        raise ValueError("user_id is required")
+                    dr.delete_user(user_id)
+                    return f"user {user_id} removed"
+            raise ValueError(f"Unknown action {action}")
