@@ -276,8 +276,13 @@ async function settings(first) {
     <button class="btn s" data-save>Save</button><button class="btn s" data-run>Run now</button></div>`;
   const up = J.upload_attendance;
   $("#main").innerHTML = `<div id="setpage"><h1>Schedule &amp; settings</h1><p class="sub">When each job runs, where data goes, and who gets alerts. Times use ${esc(S.timezone)}.</p></div>
-  <div class="card"><div class="head"><h2>Talio cloud server</h2><span>${S.server.ok ? '<span class="pill g">Connected</span>' : `<span class="pill r">Not connected</span> <small>${esc(S.server.error)}</small>`}</span></div>
-   <div style="color:var(--sub)">${esc(S.server.url || "Not set")} · the secret key is in the config file below (or the TALIO_SUPABASE_KEY environment variable).</div></div>
+  <div class="card" style="${S.server.ok ? "" : "border:2px solid #F1C3C3"}"><div class="head"><h2>Talio cloud server</h2><span id="cst">${S.server.ok ? '<span class="pill g">Connected</span>' : '<span class="pill r">Not connected</span>'}</span></div>
+   ${S.server.ok ? "" : `<small style="color:var(--red)">${esc(S.server.error)}</small>`}
+   <form id="cf" class="row" style="align-items:flex-end" autocomplete="off">
+    <label class="f" style="flex:1 1 300px">Supabase project URL<input class="in" name="url" value="${esc(S.server.url || "")}" placeholder="https://xxxx.supabase.co"></label>
+    <label class="f" style="flex:1 1 300px">Secret key<input class="in" name="key" type="password" placeholder="${S.server.key_set ? "Saved · paste a new one to change it" : "Paste the secret key (sb_secret_…)"}"></label>
+    <button class="btn p">Save &amp; test</button></form>
+   <small style="color:var(--muted)">Find it in Supabase → Project Settings → API Keys → <b>secret</b> key (or service_role). Not the publishable / anon key. It stays on this computer only.</small></div>
   ${GROUPS.map(([t, s, names]) => `<div class="card" style="gap:0${t === "Attendance" ? ";border:2px solid var(--blue)" : ""}"><h2 style="font-size:17px">${t}</h2><small style="color:var(--muted);margin-bottom:6px">${s}</small>
      ${names.map(n => jobRow(J[n])).join("")}
      ${t === "Attendance" ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ad" ${up.options.after_download ? "checked" : ""}>Also upload right after each download from the scanner</label>` : ""}</div>`).join("")}
@@ -297,6 +302,13 @@ async function settings(first) {
     row.querySelector("[data-run]").onclick = () => act(() => api(`/api/jobs/${name}/run`, {}), "Started");
   });
   $("#ad").onchange = (e) => act(() => api("/api/jobs/upload_attendance", {after_download: e.target.checked}), "Saved");
+  $("#cf").onsubmit = async (e) => {
+    e.preventDefault(); const fd = new FormData(e.target);
+    try { const r = await api("/api/cloud", {url: fd.get("url"), key: fd.get("key")});
+      toast(r.server.ok ? "Saved · Talio cloud connected" : "Saved, but not connected: " + r.server.error);
+      await refresh(); settings(true);
+    } catch (err) { toast("Error: " + err.message); }
+  };
   $("#sy").onclick = () => act(() => api("/api/config", {text: $("#yaml").value}), "Config saved").then(() => settings(true));
 }
 

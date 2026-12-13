@@ -138,6 +138,9 @@ def test_console_api(cfg):
         assert post("/api/jobs/time_sync", {"enabled": True, "at": ["22:30"], "days": ["mon"]}) == 200
         assert eng.cfg.jobs["time_sync"].at == ["22:30"] and eng.cfg.jobs["time_sync"].days == ["mon"]
         assert post("/api/config", {"text": "devices: [{id: x, brand: bad}]"}) == 400
+        assert post("/api/cloud", {"key": "sb_publishable_abc"}) == 400
+        assert post("/api/cloud", {"url": "https://new.supabase.co", "key": "sb_secret_0123456789abcdef"}) == 200
+        assert eng.cfg.supabase_key == "sb_secret_0123456789abcdef" and eng.cfg.supabase_url == "https://new.supabase.co"
         assert get("/api/punches?from=2026-01-01")["total"] == 0
     finally:
         srv.shutdown()

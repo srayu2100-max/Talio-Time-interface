@@ -30,7 +30,7 @@ class App:
     def __init__(self, engine, scheduler):
         self.engine = engine
         self.sched = scheduler
-        self._ping = (0.0, None, "")
+        self._ping = (None, None, "")
 
     @property
     def cfg(self):
@@ -38,14 +38,14 @@ class App:
 
     def server_status(self) -> dict:
         t, ok, err = self._ping
-        if time.monotonic() - t > 60:
+        if t is None or time.monotonic() - t > 60:
             try:
                 self.engine.cloud.ping()
                 ok, err = True, ""
             except Exception as e:
                 ok, err = False, str(e)
             self._ping = (time.monotonic(), ok, err)
-        return {"ok": ok, "error": err, "url": self.cfg.supabase_url}
+        return {"ok": ok, "error": err, "url": self.cfg.supabase_url, "key_set": bool(self.cfg.supabase_key)}
 
     def status(self) -> dict:
         st, cfg = self.engine.store, self.cfg
@@ -85,6 +85,25 @@ class App:
         self.cfg.path.write_text(text, encoding="utf-8")
         self.engine.reload(new)
         self.sched.reset()
+
+    def update_cloud(self, url: str, key: str) -> dict:
+        """Save the Talio server URL / secret key into config.yaml and test the connection."""
+        url = (url or "").strip().rstrip("/")
+        key = (key or "").strip()
+        if url and not url.startswith("https://"):
+            raise ConfigError("The Supabase URL must start with https://")
+        if key and (key.startswith("sb_publishable_") or len(key) < 20):
+            raise ConfigError("That is not a secret key. Use the secret key (sb_secret_…) or the service_role key.")
+        raw = yaml.safe_load(self.cfg.path.read_text(encoding="utf-8")) or {}
+        sb = raw.get("supabase") or {}
+        if url:
+            sb["url"] = url
+        if key:
+            sb["key"] = key
+        raw["supabase"] = sb
+        self.save_config_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
+        self._ping = (None, None, "")
+        return self.server_status()
 
     def update_job(self, name: str, body: dict):
         if name not in JOB_DEFAULTS:
@@ -208,6 +227,9 @@ def make_handler(app: App):
                     app.sched.reset()
                     app.engine.note("info", "Service resumed from console")
                     return self._send(200, {"ok": True})
+                if parts == ["api", "cloud"]:
+                    st = app.update_cloud(str(body.get("url", "")), str(body.get("key", "")))
+                    return self._send(200, {"ok": True, "server": st})
                 if parts == ["api", "config"]:
                     app.save_config_text(str(body.get("text", "")))
                     return self._send(200, {"ok": True})
