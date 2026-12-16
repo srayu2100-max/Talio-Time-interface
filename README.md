@@ -92,6 +92,21 @@ same punches as myHR, switch ZeeControl off.
 | Export attendance file | off | CSV per day (e.g. `D:/BackupTime/TA_131226.csv`) |
 | Delete attendance on scanners | off | Uploads first, then clears only if every record is in Talio |
 
+## Cluster: several hotels, several computers
+
+- Install Talio Time on **one computer per site** (or one computer for several hotels on the same network).
+  All of them send to the same Talio database.
+- Each scanner has **its own hotel code**. Scans are matched only to employees of that hotel.
+- **Shared cluster scanner:** in the scanner form, add the codes of other hotels whose staff also scan there
+  (for example `1, 3`). Their staff are sent to the scanner and their scans are matched to them.
+- **Same employee number in two hotels:** the scanner's own hotel wins. If neither hotel is the scanner's own,
+  the scan is marked *Same number in 2 hotels* and is not guessed; fix the number in Talio and it is matched
+  automatically.
+- Each computer has its own installation ID. A scanner added on one computer can't be taken over by another;
+  to move a scanner to a new computer, add it again there.
+- New scanner IDs include the hotel code and a random part (e.g. `h4-main-entrance-3fa9c1`), so two hotels
+  never share an ID.
+
 ## Safety notes
 
 - **Wrong hotel protection:** each scanner gets a hotel or business code (Check → Save). *Check staff match*

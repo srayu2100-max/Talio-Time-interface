@@ -43,6 +43,16 @@ class Engine:
         self.running: Optional[str] = None
 
     @property
+    def agent_id(self) -> str:
+        """This installation's own ID; scanners it registers in Talio belong to it."""
+        aid = self.store.get_meta("agent_id")
+        if not aid:
+            import uuid
+            aid = f"{socket.gethostname()[:20]}-{uuid.uuid4().hex[:10]}"
+            self.store.set_meta("agent_id", aid)
+        return aid
+
+    @property
     def cloud(self) -> Cloud:
         if self._cloud is None:
             self._cloud = self._cloud_factory()
@@ -162,7 +172,7 @@ class Engine:
                 self.notifier.send("job_failed", msg)
             raise JobError(msg)
 
-    def hotel_match(self, user_ids: list[str], hotel_id: int) -> dict:
+    def hotel_match(self, user_ids: list[str], hotel_id: int, shared=()) -> dict:
         """How many scanner user IDs are employee numbers of `hotel_id`, and which hotel fits best."""
         ids = {str(u).strip() for u in user_ids if str(u).strip()}
         by_hotel: dict = {}
@@ -171,13 +181,14 @@ class Engine:
                 by_hotel.setdefault(e.hotel_id, set()).add(e.employee_no)
         def score(h):
             return len(ids & by_hotel.get(h, set()))
-        matched = score(hotel_id)
+        cluster = set().union(*(by_hotel.get(h, set()) for h in [hotel_id, *shared])) if by_hotel else set()
+        matched = len(ids & cluster)
         best = max(by_hotel, key=score) if by_hotel else None
         pct = round(100 * matched / len(ids)) if ids else 0
         best_pct = round(100 * score(best) / len(ids)) if ids and best is not None else 0
         return {"users": len(ids), "matched": matched, "pct": pct,
                 "best_hotel_id": best, "best_pct": best_pct,
-                "ok": bool(ids) and (pct >= 50 or (best == hotel_id and matched > 0)),
+                "ok": bool(ids) and (pct >= 50 or (best in (hotel_id, *shared) and matched > 0)),
                 "no_data": not ids or not any(by_hotel.values())}
 
     def _device_failed(self, d, e: Exception):
@@ -196,6 +207,8 @@ class Engine:
             st = self.store.device_state(d.id)
             info = st.get("info") or {}
             rows.append({"id": d.id, "name": d.name, "brand": d.brand, "hotel_id": d.hotel_id, "host": d.host,
+                         "shared_hotel_ids": [h for h in d.shared_hotel_ids if h != d.hotel_id],
+                         "agent_id": self.agent_id,
                          "port": d.port, "agent_host": socket.gethostname(),
                          "last_seen_at": st.get("last_ok_utc"), "last_error": st.get("last_error"),
                          "last_status": "online" if st.get("online") else ("offline" if st.get("online") == 0
@@ -247,7 +260,10 @@ class Engine:
 
     # ---- employees ------------------------------------------------------
     def job_download_employees(self) -> str:
-        hotels = sorted({d.hotel_id for d in self.cfg.devices if d.hotel_id is not None})
+        hotels = sorted({h for d in self.cfg.devices for h in d.hotel_ids}
+                        | ({self.cfg.hotel_id} if self.cfg.hotel_id is not None else set()))
+        if not hotels:
+            raise JobError("No hotel set: save the hotel code in Schedule & settings → Database connection")
         emps = self.cloud.employees(hotels)
         self.store.replace_employees(emps)
         active = sum(1 for e in emps if e.active)
@@ -259,9 +275,34 @@ class Engine:
 
     def employee_plan(self, d) -> list[dict]:
         """What 'Employees → scanners' would change on one scanner."""
-        emps = self.store.employees(d.hotel_id) if d.hotel_id is not None else self.store.employees()
+        hotels = d.hotel_ids
+        all_emps = [e for e in self.store.employees() if not hotels or e.hotel_id in hotels]
+        by_no: dict = {}
+        for e in all_emps:
+            if e.employee_no:
+                by_no.setdefault(e.employee_no, []).append(e)
+        emps = []
+        conflicts = {}
+        for no, group in by_no.items():
+            if len(group) == 1:
+                emps.append(group[0])
+                continue
+            own = [e for e in group if e.hotel_id == d.hotel_id and e.active]   # own hotel wins, like Talio
+            if len(own) == 1:
+                emps.append(own[0])
+            else:
+                conflicts[no] = group
         on_dev = {u["user_id"]: u for u in self.store.device_users(d.id)}
-        rows, seen = [], set()
+        rows, seen = [], set(conflicts)
+        for no, group in conflicts.items():
+            u = on_dev.get(no)
+            rows.append({"employee_no": no, "name": fit_name(group[0].full_name), "talio_name": group[0].full_name,
+                         "department": "", "position": "",
+                         "talio": "Same number in hotels " + ", ".join(str(e.hotel_id) for e in group),
+                         "on_scanner": bool(u), "scanner_name": (u or {}).get("name"),
+                         "fingerprints": (u or {}).get("fingerprints") or 0, "has_face": bool((u or {}).get("has_face")),
+                         "privilege": int((u or {}).get("privilege") or 0), "change": "conflict",
+                         "hotel_id": None})
         for e in emps:
             if not e.employee_no:
                 continue
@@ -283,13 +324,14 @@ class Engine:
                          "talio": "Active" if e.active else f"Left {e.left_on or ''}".strip(),
                          "on_scanner": bool(u), "scanner_name": (u or {}).get("name"),
                          "fingerprints": (u or {}).get("fingerprints") or 0, "has_face": bool((u or {}).get("has_face")),
-                         "privilege": int((u or {}).get("privilege") or 0), "change": change})
+                         "privilege": int((u or {}).get("privilege") or 0), "change": change,
+                         "hotel_id": e.hotel_id})
         for uid, u in on_dev.items():
             if uid not in seen:
                 rows.append({"employee_no": uid, "name": u.get("name"), "talio_name": None, "department": "",
                              "position": "", "talio": "Not in Talio", "on_scanner": True,
                              "scanner_name": u.get("name"), "fingerprints": u.get("fingerprints") or 0,
-                             "has_face": bool(u.get("has_face")), "change": "not_in_talio"})
+                             "has_face": bool(u.get("has_face")), "change": "not_in_talio", "hotel_id": None})
         return rows
 
     def refresh_device_users(self, d, dr: Driver = None) -> list[DeviceUser]:
@@ -360,7 +402,8 @@ class Engine:
             if d.hotel_id is None:
                 return "skipped: set hotel_id for this scanner first"
             by_user: dict = {}
-            for r in self.cloud.templates(d.hotel_id, d.brand):
+            rows_t = [r for h in d.hotel_ids for r in self.cloud.templates(h, d.brand)]
+            for r in rows_t:
                 if r.get("kind") == "finger":
                     by_user.setdefault(r["device_user_id"], []).append(
                         Template(r["device_user_id"], "finger", int(r["finger_index"]),

@@ -52,6 +52,12 @@ class DeviceConfig:
     enabled: bool = True
     hotel_confirmed: bool = True    # False = scans are held on this computer until the hotel is confirmed
     serial: str = ""                # scanner serial locked at setup; a different scanner at this IP is refused
+    shared_hotel_ids: list = field(default_factory=list)   # cluster: other hotels whose staff also use it
+
+    @property
+    def hotel_ids(self) -> list:
+        return ([self.hotel_id] if self.hotel_id is not None else []) + [h for h in self.shared_hotel_ids
+                                                                        if h != self.hotel_id]
     options: dict = field(default_factory=dict)
 
     @property
@@ -163,7 +169,7 @@ def parse(raw: dict, path: Path) -> AppConfig:
         except Exception:
             raise ConfigError(f"{where}: unknown timezone '{dtz}'")
         known = {"id", "name", "brand", "host", "port", "hotel_id", "timezone", "username", "password",
-                 "comm_key", "device_number", "enabled", "hotel_confirmed", "serial"}
+                 "comm_key", "device_number", "enabled", "hotel_confirmed", "serial", "shared_hotel_ids"}
         hotel = d.get("hotel_id", raw.get("hotel_id"))
         devices.append(DeviceConfig(
             id=did, name=str(d.get("name") or did), brand=brand, host=str(d.get("host") or ""),
@@ -174,6 +180,7 @@ def parse(raw: dict, path: Path) -> AppConfig:
             device_number=_int(d.get("device_number") or 1, f"{where}.device_number", 0),
             enabled=bool(d.get("enabled", True)), hotel_confirmed=bool(d.get("hotel_confirmed", True)),
             serial=str(d.get("serial") or ""),
+            shared_hotel_ids=[_int(h, f"{where}.shared_hotel_ids") for h in (d.get("shared_hotel_ids") or [])],
             options={k: v for k, v in d.items() if k not in known}))
 
     jobs = {}

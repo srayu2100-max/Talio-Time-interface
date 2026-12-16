@@ -105,7 +105,7 @@ class Store:
 
     def punches_needing_status(self, since_utc: str) -> list[dict]:
         return self._q("SELECT device_id,user_id,at_utc FROM punches WHERE uploaded=1 AND at_utc>=? "
-                       "AND (cloud_status IS NULL OR cloud_status IN ('sent','new'))", (since_utc,))
+                       "AND (cloud_status IS NULL OR cloud_status IN ('sent','new','unmatched','ambiguous'))", (since_utc,))
 
     def has_punch(self, key: tuple) -> Optional[dict]:
         r = self._q("SELECT uploaded, cloud_status FROM punches WHERE device_id=? AND user_id=? AND at_utc=?", key)
@@ -133,7 +133,8 @@ class Store:
 
     def punch_counts(self, date_local: str) -> dict:
         r = self._q("SELECT COUNT(*) total, SUM(uploaded=0) waiting, SUM(cloud_status='posted') posted,"
-                    " SUM(cloud_status='unmatched') unmatched, SUM(cloud_status='duplicate') duplicate"
+                    " SUM(cloud_status='unmatched') unmatched, SUM(cloud_status='duplicate') duplicate,"
+                    " SUM(cloud_status='ambiguous') ambiguous"
                     " FROM punches WHERE substr(at_local,1,10)=?", (date_local,))[0]
         return {k: int(v or 0) for k, v in r.items()}
 

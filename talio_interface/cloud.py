@@ -48,6 +48,13 @@ class Cloud:
                 if r.status_code < 300:
                     return r
                 msg = r.text[:300]
+                if "another Talio Time installation" in msg:
+                    import json as _j
+                    try:
+                        msg = _j.loads(r.text).get("message", msg)
+                    except Exception:
+                        pass
+                    raise CloudError(msg)
                 if r.status_code in (401, 403):
                     raise CloudError("The database refused the key: check that you pasted the secret key, not the publishable key")
                 if r.status_code == 404 and "relation" in msg:
@@ -126,6 +133,7 @@ class Cloud:
                       headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
     def templates(self, hotel_id: int, brand: str) -> list[dict]:
+        """Fingerprint backups of one hotel for one scanner brand."""
         params = {"select": "device_user_id,kind,finger_index,template,valid", "order": "id",
                   "hotel_id": f"eq.{int(hotel_id)}", "device_brand": f"eq.{brand}"}
         return self._get_all("/biometric_template", params)

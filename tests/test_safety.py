@@ -94,3 +94,57 @@ def test_scans_held_when_no_hotel(cfg):
     eng, cloud = make(cfg)
     ok, msg = eng.run("download_attendance")
     assert ok and "has no hotel" in msg and not cloud.punches
+
+
+# ---- cluster: several hotels, several computers -------------------------------------------
+def test_cluster_employee_plan(cfg):
+    cfg.devices[0].shared_hotel_ids = [1]                 # scanner of hotel 4, also used by hotel 1 staff
+    staff = [Employee("a", "1001", "Own hotel", 4), Employee("b", "2001", "Cluster hotel", 1),
+             Employee("c", "3001", "Other hotel", 3),
+             Employee("d", "5555", "Dup own", 4), Employee("e", "5555", "Dup cluster", 1),
+             Employee("f", "7777", "Dup A", 1, active=True), Employee("g", "7777", "Dup B", 5)]
+    eng, _ = make(cfg, FakeCloud(employees=staff))
+    eng.cfg.hotel_id = None
+    assert eng.run("download_employees")[0]
+    eng.refresh_device_users(cfg.devices[0])
+    plan = {r["employee_no"]: r for r in eng.employee_plan(cfg.devices[0])}
+    assert plan["2001"]["change"] == "add" and plan["2001"]["hotel_id"] == 1     # cluster staff go on the scanner
+    assert "3001" not in plan                                                      # other hotels do not
+    assert plan["5555"]["hotel_id"] == 4                                           # own hotel wins a duplicate
+    assert "7777" in plan and plan["7777"]["hotel_id"] == 1                        # hotel 5 isn't in this cluster
+
+
+def test_cluster_same_number_conflict_is_not_uploaded(cfg):
+    cfg.devices[0].shared_hotel_ids = [1, 3]
+    staff = [Employee("f", "7777", "Dup A", 1), Employee("g", "7777", "Dup B", 3)]
+    eng, _ = make(cfg, FakeCloud(employees=staff))
+    eng.run("download_employees")
+    ok, msg = eng.run("upload_employees")
+    plan = {r["employee_no"]: r["change"] for r in eng.employee_plan(cfg.devices[0])}
+    assert plan["7777"] == "conflict"
+    assert "7777" not in {u["user_id"] for u in eng.store.device_users("dev1")}
+
+
+def test_cluster_device_rows_carry_owner_and_shared_hotels(cfg):
+    cfg.devices[0].shared_hotel_ids = [1]
+    eng, cloud = make(cfg)
+    eng.run("upload_attendance")
+    row = cloud.devices["dev1"]
+    assert row["shared_hotel_ids"] == [1] and row["agent_id"] == eng.agent_id
+    assert eng.agent_id == eng.agent_id                    # stable for this installation
+
+
+def test_new_scanner_ids_are_unique_per_installation(cfg):
+    eng, _ = make(cfg, FakeCloud(employees=STAFF))
+    app = App(eng, Scheduler(eng))
+    a = app._device_dict({"name": "Main entrance", "brand": "zkteco", "host": "1.2.3.4", "hotel_id": 4})
+    b = app._device_dict({"name": "Main entrance", "brand": "zkteco", "host": "1.2.3.5", "hotel_id": 4})
+    assert a["id"].startswith("h4-main-entrance-") and a["id"] != b["id"]
+
+
+def test_download_employees_needs_a_hotel(cfg):
+    cfg.devices[0].hotel_id = None
+    eng, _ = make(cfg)
+    eng.cfg.hotel_id = None
+    ok, msg = eng.run("download_employees")
+    assert not ok and "No hotel set" in msg

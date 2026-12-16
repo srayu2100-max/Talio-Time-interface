@@ -76,7 +76,8 @@ class App:
             out.append({"id": d.id, "name": d.name, "brand": d.brand, "address": d.address, "hotel_id": d.hotel_id,
                         "enabled": d.enabled, "host": d.host, "port": d.port, "comm_key": d.comm_key,
                         "username": d.username, "device_number": d.device_number,
-                        "hotel_confirmed": d.hotel_confirmed, "serial": d.serial, "online": s.get("online"), "last_ok": s.get("last_ok_utc"),
+                        "hotel_confirmed": d.hotel_confirmed, "serial": d.serial,
+                        "shared_hotel_ids": [h for h in d.shared_hotel_ids if h != d.hotel_id], "online": s.get("online"), "last_ok": s.get("last_ok_utc"),
                         "last_error": s.get("last_error"), "last_punch": s.get("last_punch_utc"),
                         "info": s.get("info") or {},
                         "capabilities": sorted(self.engine.make_driver(d).capabilities)})
@@ -199,7 +200,7 @@ class App:
         self._save_raw(raw)
 
     DEVICE_FIELDS = ("id", "name", "brand", "host", "port", "hotel_id", "timezone", "username", "password",
-                     "comm_key", "device_number", "enabled", "hotel_confirmed", "serial")
+                     "comm_key", "device_number", "enabled", "hotel_confirmed", "serial", "shared_hotel_ids")
 
     def _device_dict(self, body: dict, existing: dict = None) -> dict:
         d = dict(existing or {})
@@ -209,21 +210,28 @@ class App:
             v = body[k]
             if k == "password" and not v:
                 continue                                # blank = keep the saved password
-            if v in ("", None):
+            if v in ("", None) or (k == "shared_hotel_ids" and v == []):
                 d.pop(k, None)
             elif k in ("port", "hotel_id", "comm_key", "device_number"):
                 d[k] = int(v)
             elif k in ("enabled", "hotel_confirmed"):
                 d[k] = bool(v)
+            elif k == "shared_hotel_ids":
+                vals = v if isinstance(v, list) else str(v).replace(";", ",").split(",")
+                ids = sorted({int(x) for x in vals if str(x).strip().isdigit()})
+                if ids:
+                    d[k] = ids
+                else:
+                    d.pop(k, None)
             else:
                 d[k] = v
         if not d.get("id"):
             import re
-            base = re.sub(r"[^a-z0-9]+", "-", str(d.get("name", "scanner")).lower()).strip("-")[:30] or "scanner"
-            ids, i, cand = {x.id for x in self.cfg.devices}, 2, base
-            while cand in ids:
-                cand, i = f"{base}-{i}", i + 1
-            d["id"] = cand
+            import secrets
+            base = re.sub(r"[^a-z0-9]+", "-", str(d.get("name", "scanner")).lower()).strip("-")[:24] or "scanner"
+            hotel = f"h{d['hotel_id']}-" if d.get("hotel_id") is not None else ""
+            # unique across every computer in the cluster, so two hotels never share a scanner ID in Talio
+            d["id"] = f"{hotel}{base}-{secrets.token_hex(3)}"
         return d
 
     def save_device(self, body: dict) -> str:
@@ -293,7 +301,7 @@ class App:
                 ids = [u.user_id for u in dr.list_users()]
             else:
                 ids = [r["user_id"] for r in self.engine.store.find_punches(device_id=tmp.id, limit=5000)[0]]
-        m = self.engine.hotel_match(ids, int(d["hotel_id"]))
+        m = self.engine.hotel_match(ids, int(d["hotel_id"]), tuple(d.get("shared_hotel_ids") or ()))
         names = {h["id"]: h.get("name") for h in self.hotels()}
         m.update(serial=serial, info=info, hotel_name=names.get(int(d["hotel_id"])),
                  best_hotel_name=names.get(m["best_hotel_id"]))
