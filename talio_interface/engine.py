@@ -209,7 +209,7 @@ class Engine:
     def job_upload_attendance(self) -> str:
         cloud = self.cloud
         cloud.upsert_devices(self._device_rows())   # scans reference their device
-        held = [d.id for d in self.cfg.devices if not d.hotel_confirmed]
+        held = [d.id for d in self.cfg.devices if not d.hotel_confirmed or d.hotel_id is None]
         sent = 0
         while True:
             batch = self.store.pending_punches(500, exclude_devices=held)
@@ -224,9 +224,9 @@ class Engine:
         unmatched = self.refresh_statuses()
         msg = f"sent {sent} scans"
         for d in self.cfg.devices:
-            if not d.hotel_confirmed and self.store.pending_count_for(d.id):
-                msg += (f"; holding {self.store.pending_count_for(d.id)} scans from {d.name} until its hotel "
-                        f"is confirmed")
+            if d.id in held and self.store.pending_count_for(d.id):
+                why = "it has no hotel set" if d.hotel_id is None else "its hotel is not confirmed"
+                msg += f"; holding {self.store.pending_count_for(d.id)} scans from {d.name}: {why}"
         if unmatched:
             msg += f", {unmatched} not matched to an employee"
             if sent:

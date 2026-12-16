@@ -87,3 +87,10 @@ def test_hotel_code_check_and_admin_password(cfg):
     finally:
         urllib.request.install_opener(urllib.request.build_opener())
         srv.shutdown()
+
+
+def test_scans_held_when_no_hotel(cfg):
+    cfg.devices[0].hotel_id = None
+    eng, cloud = make(cfg)
+    ok, msg = eng.run("download_attendance")
+    assert ok and "has no hotel" in msg and not cloud.punches

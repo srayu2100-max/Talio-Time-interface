@@ -28,7 +28,7 @@ class Cloud:
 
     def __init__(self, url: str, key: str, timeout: int = 30):
         if not url or not key:
-            raise CloudError("Talio server not set: fill supabase.url and supabase.key (or TALIO_SUPABASE_KEY)")
+            raise CloudError("Not set up yet: paste the secret key and click Save & test connection")
         self.base = url.rstrip("/") + "/rest/v1"
         self.s = requests.Session()
         self.s.headers.update({"apikey": key, "Content-Type": "application/json"})
@@ -49,7 +49,7 @@ class Cloud:
                     return r
                 msg = r.text[:300]
                 if r.status_code in (401, 403):
-                    raise CloudError("Talio server refused the key (check supabase.key)")
+                    raise CloudError("The database refused the key: check that you pasted the secret key, not the publishable key")
                 if r.status_code == 404 and "relation" in msg:
                     raise CloudError("Talio tables are missing: apply supabase/migrations first")
                 last = CloudError(f"Talio server error {r.status_code}: {msg}")
@@ -75,7 +75,7 @@ class Cloud:
 
     def hotels(self) -> list[dict]:
         """Every hotel with its code (id), name and whether it is active."""
-        return self._req("GET", "/hotel", params={"select": "id,name,short_name,active", "order": "id"}).json()
+        return self._req("GET", "/hotel", params={"select": "id,name,short_name,active", "order": "id"}, tries=1).json()
 
     # ---- devices --------------------------------------------------------
     def upsert_devices(self, rows: list[dict]):

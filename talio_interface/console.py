@@ -33,7 +33,7 @@ class App:
         self.desktop = desktop
         self.on_quit = on_quit
         self._ping = (None, None, "")
-        self._hotels = (0.0, [])
+        self._hotels = (None, [])
 
     @property
     def cfg(self):
@@ -108,6 +108,7 @@ class App:
         raw["supabase"] = sb
         self.save_config_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
         self._ping = (None, None, "")
+        self._hotels = (None, [])
         return self.server_status()
 
     # ---- form-based settings ---------------------------------------------
@@ -128,6 +129,8 @@ class App:
         return {
             "site_name": c.site_name, "timezone": c.timezone, "config_path": str(c.path),
             "hotel_id": c.hotel_id, "devices_count": len(c.devices), "key_set": bool(c.supabase_key),
+            "hotel_name": next((h.get("name") for h in (self.hotels() if c.supabase_key and c.hotel_id is not None else [])
+                                if h.get("id") == c.hotel_id), None),
             "attendance": {"direction": c.direction, "double_scan_seconds": c.double_scan_seconds,
                            "first_sync_days": c.first_sync_days},
             "export": {k: c.jobs["export_attendance"].options.get(k) for k in ("folder", "filename", "days_back")},
@@ -298,12 +301,13 @@ class App:
 
     def hotels(self) -> list:
         t, rows = self._hotels
-        if time.monotonic() - t > 300 or not rows:
+        age = time.monotonic() - t if t else 1e9
+        if age > 300 or (not rows and age > 20):          # retry a failed read after 20 s, not on every page
             try:
                 rows = self.engine.cloud.hotels()
-                self._hotels = (time.monotonic(), rows)
             except Exception:
                 rows = []
+            self._hotels = (time.monotonic(), rows)
         return rows
 
     def update_job(self, name: str, body: dict):
