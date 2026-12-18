@@ -157,3 +157,22 @@ def test_download_employees_needs_a_hotel(cfg):
     eng.cfg.hotel_id = None
     ok, msg = eng.run("download_employees")
     assert not ok and "No hotel set" in msg
+
+
+def test_key_saved_in_app_is_used_without_restart(cfg, monkeypatch):
+    """Bug 18 Dec 2026: the key saved with 'Save & test connection' kept showing 'Not set up yet'
+    until the app was restarted, because the connection was built from the settings loaded at start."""
+    from talio_interface.engine import Engine
+    from talio_interface.store import Store
+    raw = yaml.safe_load(cfg.path.read_text())
+    raw["supabase"] = {"url": "https://example.supabase.co", "key": ""}
+    cfg.path.write_text(yaml.safe_dump(raw))
+    cfg = cfgmod.load(cfg.path)
+    eng = Engine(cfg, Store(cfg.data_dir / "k.db"))            # real Talio connection, no fake
+    app = App(eng, Scheduler(eng))
+    assert "Not set up yet" in app.server_status()["error"]
+    from talio_interface.cloud import Cloud
+    monkeypatch.setattr(Cloud, "ping", lambda self: True)       # no network in tests
+    st = app.update_cloud("", "sb_secret_TEST_0123456789abcdef")
+    assert st["ok"] and st["key_set"], st
+    assert eng.cloud.s.headers["apikey"] == "sb_secret_TEST_0123456789abcdef"

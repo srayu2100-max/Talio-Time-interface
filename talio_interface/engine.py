@@ -35,7 +35,8 @@ class Engine:
                  driver_factory: Callable = drv.make_driver, notifier: Notifier = None):
         self.cfg = cfg
         self.store = store
-        self._cloud_factory = cloud_factory or (lambda: Cloud(cfg.supabase_url, cfg.supabase_key))
+        # use the settings as they are now (self.cfg), not as they were at start: a key saved later must work
+        self._cloud_factory = cloud_factory or (lambda: Cloud(self.cfg.supabase_url, self.cfg.supabase_key))
         self._cloud = None
         self.make_driver = driver_factory
         self.notifier = notifier or Notifier(cfg.notify, cfg.site_name)
