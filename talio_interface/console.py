@@ -279,13 +279,16 @@ class App:
         code = str(code).strip().upper()
         if not code:
             return {"found": False, "error": "Type the hotel code from Talio › Hotel Setup, for example LPQPLP"}
-        rows = self.hotels()
+        for fresh in (False, True):      # not in the saved list: read Talio again (a hotel added a minute ago)
+            if fresh:
+                self._hotels = (None, [])
+            rows = self.hotels()
+            for h in rows:
+                if (h.get("code") and str(h["code"]).upper() == code) or (code.isdigit() and str(h.get("id")) == code):
+                    return {"found": True, "id": h["id"], "code": h.get("code") or str(h["id"]),
+                            "name": h.get("name"), "active": bool(h.get("active", True))}
         if not rows:
             return {"found": False, "error": "Can't read hotels: connect to the database first"}
-        for h in rows:
-            if (h.get("code") and str(h["code"]).upper() == code) or (code.isdigit() and str(h.get("id")) == code):
-                return {"found": True, "id": h["id"], "code": h.get("code") or str(h["id"]), "name": h.get("name"),
-                        "active": bool(h.get("active", True))}
         return {"found": False, "error": f"No hotel or business with code {code} in Talio. Check it in Talio › Hotel Setup"}
 
     def device_match(self, body: dict) -> dict:

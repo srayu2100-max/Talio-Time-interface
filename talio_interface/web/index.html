@@ -82,8 +82,13 @@ function countdown(iso) { if (!iso) return "Off"; let s = Math.max(0, Math.round
 const STATUS = {posted:["Sent","g"], unmatched:["Not matched","a"], ambiguous:["Same number in 2 hotels","r"], duplicate:["Double scan","n"], sent:["Sent (checking)","b"], new:["Sent (checking)","b"]};
 function pill(r) { if (!r.uploaded) return '<span class="pill n">Waiting</span>'; const s = STATUS[r.cloud_status] || ["Sent","b"]; return `<span class="pill ${s[1]}">${s[0]}</span>`; }
 
+let HC = {};   // hotel number -> Talio hotel code (e.g. 3 -> LPQPLP)
+async function loadHC() { try { const m = {}; (await api("/api/hotels")).forEach(h => m[h.id] = h.code || String(h.id)); HC = m; } catch (e) {} }
+const hc = id => id == null || id === "" ? "" : (HC[id] || String(id));
+const hcs = ids => (ids || []).map(hc).join(", ");
 async function refresh() {
   try { S = await api("/api/status"); } catch (e) { $("#svc").textContent = "Cannot reach the service: " + e.message; return; }
+  if (S.server.ok && !Object.keys(HC).length) await loadHC();
   $("#ver").textContent = "Interface v" + S.version;
   const sv = S.server;
   $("#svc").innerHTML = `<div><span class="dot" style="background:${S.paused ? "#8A93A6" : "#18A56B"}"></span><b>Service ${S.paused ? "paused" : "running"}</b></div>
@@ -117,7 +122,7 @@ function home() {
    <div style="grid-column:span 2;min-width:0;display:flex;flex-direction:column;gap:20px">
     <div class="card"><div class="head"><h2>Scanners</h2><a href="#devices">Manage devices</a></div><div class="tw"><table>
       <thead><tr><th>Scanner</th><th>Hotel</th><th>Brand</th><th>Address</th><th>Status</th><th>Users</th><th>Fingerprints</th><th>Last download</th></tr></thead><tbody>
-      ${S.devices.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.hotel_id ?? "—")}${d.shared_hotel_ids && d.shared_hotel_ids.length ? " + " + esc(d.shared_hotel_ids.join(", ")) : ""}${d.hotel_confirmed ? "" : ' <span class="pill a">held</span>'}</td><td>${esc(d.brand)}</td><td>${esc(d.address)}</td>
+      ${S.devices.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.hotel_id != null ? hc(d.hotel_id) : "—")}${d.shared_hotel_ids && d.shared_hotel_ids.length ? " + " + esc(hcs(d.shared_hotel_ids)) : ""}${d.hotel_confirmed ? "" : ' <span class="pill a">held</span>'}</td><td>${esc(d.brand)}</td><td>${esc(d.address)}</td>
         <td>${d.online ? '<span class="pill g">Online</span>' : d.online === 0 ? `<span class="pill r" title="${esc(d.last_error)}">Offline</span>` : '<span class="pill n">Not checked</span>'}</td>
         <td>${esc(d.info.users ?? "—")}</td><td>${esc(d.info.fingerprints ?? "—")}</td><td>${tfmt(d.last_ok)}</td></tr>`).join("") || '<tr><td colspan="8">No scanners yet. Add them in Devices.</td></tr>'}
       </tbody></table></div></div>
@@ -230,7 +235,7 @@ async function templates(first) {
 // ---------- shared form pieces ----------
 const BRANDS = [["zkteco","ZKTeco",4370],["hikvision","Hikvision",80],["suprema","Suprema (BioStar 2)",443],["anviz","Anviz",5010]];
 let SETT = null;
-async function loadSett() { SETT = await api("/api/settings"); return SETT; }
+async function loadSett() { SETT = await api("/api/settings"); await loadHC(); return SETT; }
 const v = (id) => ($("#" + id) || {}).value || "";
 
 function dbCard() {
@@ -264,7 +269,7 @@ function hotelBox(id, code, title, name) {
   return `<div class="card" style="border:2px solid var(--blue);gap:8px;padding:16px">
    <label for="${id}-code" style="font-weight:600">${title || "Hotel or business code"}</label>
    <small style="color:var(--muted)">Type the hotel code from Talio › Hotel Setup (for example LPQPLP: airport code + hotel), click Check to see which hotel or business it is, then Save.</small>
-   <div class="row"><input class="in" id="${id}-code" style="width:140px;text-transform:uppercase" value="${esc(code ?? "")}" placeholder="e.g. LPQPLP">
+   <div class="row"><input class="in" id="${id}-code" style="width:140px;text-transform:uppercase" value="${esc(code ?? "")}" placeholder="LPQPLP" autocomplete="off">
     <button class="btn" id="${id}-check" type="button">Check</button><button class="btn p" id="${id}-save" type="button" disabled>Save</button></div>
    <div id="${id}-msg" style="font-weight:600;color:var(--muted)">${code != null && code !== "" ? "✓ Saved: " + esc(code) + (name ? " · " + esc(name) : "") : "No hotel saved yet"}</div></div>`;
 }
@@ -282,7 +287,7 @@ function bindHotel(id, onSave) {
   };
   $("#" + id + "-save").onclick = async () => {
     if (!found) return;
-    try { await onSave(found); $("#" + id + "-save").disabled = true; msg(`✓ Saved: ${found.code} · ${found.name}`, "var(--green)"); }
+    try { await onSave(found); $("#" + id + "-save").disabled = true; HC[found.id] = found.code; msg(`✓ Saved: ${found.code} · ${found.name}`, "var(--green)"); }
     catch (e) { msg(e.message, "var(--red)"); }
   };
 }
@@ -300,12 +305,12 @@ function scannerForm(d) {
     <label class="f" data-for="hikvision suprema">Password<input class="in" id="sf-pass" type="password" placeholder="${d ? "Saved · type to change" : ""}"></label>
     <label class="f" data-for="anviz">Device number<input class="in" id="sf-devno" value="${esc(d ? d.device_number : 1)}" inputmode="numeric"></label>
    </div>
-   ${hotelBox("sfh", d ? d.hotel_id : (SETT && SETT.hotel_id), "Hotel or business for this scanner")}
+   ${hotelBox("sfh", hc(d ? d.hotel_id : (SETT && SETT.hotel_id)), "Hotel or business for this scanner")}
    <div class="card" style="gap:8px;padding:16px">
     <label for="sf-shared" style="font-weight:600">Cluster: also used by staff of other hotels (optional)</label>
     <small style="color:var(--muted)">Only if staff from other hotels in the cluster scan on this scanner. Type their hotel codes, for example <b>LPQPLP, VTETLH</b>, then Check. Leave empty if only this hotel's staff use it.</small>
-    <div class="row"><input class="in" id="sf-shared" style="width:200px" value="${esc(d && d.shared_hotel_ids ? d.shared_hotel_ids.join(", ") : "")}" placeholder="e.g. LPQPLP, VTETLH"><button class="btn" id="sf-shared-check" type="button">Check</button></div>
-    <div id="sf-shared-msg" style="font-weight:600;color:var(--muted)">${d && d.shared_hotel_ids && d.shared_hotel_ids.length ? "Shared with hotels " + esc(d.shared_hotel_ids.join(", ")) : "Not shared"}</div></div>
+    <div class="row"><input class="in" id="sf-shared" style="width:200px" value="${esc(d ? hcs(d.shared_hotel_ids) : "")}" placeholder="e.g. LPQPLP, VTETLH"><button class="btn" id="sf-shared-check" type="button">Check</button></div>
+    <div id="sf-shared-msg" style="font-weight:600;color:var(--muted)">${d && d.shared_hotel_ids && d.shared_hotel_ids.length ? "Shared with hotels " + esc(hcs(d.shared_hotel_ids)) : "Not shared"}</div></div>
    <div class="row"><button class="btn" id="sf-test" type="button">Test scanner</button><button class="btn" id="sf-match" type="button">Check staff match</button><span id="sf-tmsg" style="color:var(--muted)"></span></div>
    <div id="sf-res"></div>
    <div class="row"><button class="btn p" id="sf-save" type="button">Save scanner</button><button class="btn" id="sf-cancel" type="button">Cancel</button></div></div>`;
@@ -319,15 +324,15 @@ function bindScanner(d, done, cancel) {
   // other hotels' codes (letters, e.g. PLP) or numbers; letters are turned into numbers by Check
   let sharedIds = d && d.shared_hotel_ids ? d.shared_hotel_ids.slice() : [];
   const sharedTokens = () => v("sf-shared").split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
-  const sharedList = () => sharedIds.filter(x => x !== hotel);
+  const sharedList = () => (sharedIds || []).filter(x => x !== hotel);
   const body = () => ({original_id: d ? d.id : undefined, brand: v("sf-brand"), name: v("sf-name").trim(), host: v("sf-host").trim(),
     port: v("sf-port"), comm_key: v("sf-comm"), username: v("sf-user"), password: v("sf-pass"), device_number: v("sf-devno"), hotel_id: hotel,
     shared_hotel_ids: sharedList()});
-  $("#sf-shared").oninput = () => { confirmed = false; $("#sf-shared-msg").textContent = "Not checked yet"; $("#sf-shared-msg").style.color = "var(--muted)"; };
+  $("#sf-shared").oninput = () => { confirmed = false; sharedIds = sharedTokens().length ? null : []; $("#sf-shared-msg").textContent = "Not checked yet"; $("#sf-shared-msg").style.color = "var(--muted)"; };
   $("#sf-shared-check").onclick = async () => {
     const ids = sharedTokens(), out = [], bad = [], got = [];
     for (const id of ids) { const r = await api("/api/hotel-check?code=" + encodeURIComponent(id)).catch(() => ({found: false})); if (r.found) { out.push(`${r.code} · ${r.name}`); got.push(r.id); } else bad.push(id); }
-    sharedIds = bad.length ? sharedIds : got;
+    sharedIds = bad.length ? null : got; got.forEach((id, i) => { const c = out[i].split(" · ")[0]; HC[id] = c; });
     const m = $("#sf-shared-msg");
     if (bad.length) { m.textContent = "Not found in Talio: " + bad.join(", "); m.style.color = "var(--red)"; }
     else if (!ids.length) { m.textContent = "Not shared"; m.style.color = "var(--muted)"; }
@@ -341,28 +346,29 @@ function bindScanner(d, done, cancel) {
   };
   const confirmBox = (r) => {
     if (r.ok) { confirmed = true; serial = r.serial || serial;
-      return `<div class="note g" style="background:var(--green2);color:#0B4F37"><b>Hotel check passed.</b> ${r.matched} of ${r.users} users on this scanner are employees of ${esc(r.hotel_id ?? hotel)} · ${esc(r.hotel_name || "")} (${r.pct}%). Serial ${esc(r.serial || "—")} will be locked to this hotel.</div>`; }
+      return `<div class="note g" style="background:var(--green2);color:#0B4F37"><b>Hotel check passed.</b> ${r.matched} of ${r.users} users on this scanner are employees of ${esc(hc(r.hotel_id ?? hotel))} · ${esc(r.hotel_name || "")} (${r.pct}%). Serial ${esc(r.serial || "—")} will be locked to this hotel.</div>`; }
     confirmed = false; serial = r.serial || serial;
     const why = r.no_data ? `Can't compare yet: Talio has no employee numbers for this hotel, or the scanner has no users.`
       : `<b>This looks like the wrong hotel.</b> Only ${r.matched} of ${r.users} users on this scanner are employees of ${esc(r.hotel_name || hotel)} (${r.pct}%).` +
-        (r.best_hotel_id != null && r.best_hotel_id !== hotel ? ` The best match is <b>${esc(r.best_hotel_id)} · ${esc(r.best_hotel_name || "")}</b> (${r.best_pct}%).` : "");
+        (r.best_hotel_id != null && r.best_hotel_id !== hotel ? ` The best match is <b>${esc(hc(r.best_hotel_id))} · ${esc(r.best_hotel_name || "")}</b> (${r.best_pct}%).` : "");
     return `<div class="note" style="border:2px solid #E5A3A3;background:var(--red2);color:#7A1A1A;display:flex;flex-direction:column;gap:10px"><div>${why}</div>
-      <div class="row">${!r.no_data && r.best_hotel_id != null && r.best_hotel_id !== hotel ? `<button class="btn" id="sf-best" type="button" style="background:var(--red);color:#fff;border-color:var(--red)">Use ${esc(r.best_hotel_id)} · ${esc(r.best_hotel_name || "")}</button>` : ""}
-       <span>Type the code <b>${esc(hotel)}</b> to keep it:</span><input class="in" id="sf-typed" style="width:90px" aria-label="Type the hotel code to confirm"><button class="btn" id="sf-keep" type="button">Confirm</button></div>
+      <div class="row">${!r.no_data && r.best_hotel_id != null && r.best_hotel_id !== hotel ? `<button class="btn" id="sf-best" type="button" style="background:var(--red);color:#fff;border-color:var(--red)">Use ${esc(hc(r.best_hotel_id))} · ${esc(r.best_hotel_name || "")}</button>` : ""}
+       <span>Type the code <b>${esc(hc(hotel))}</b> to keep it:</span><input class="in" id="sf-typed" style="width:120px" aria-label="Type the hotel code to confirm"><button class="btn" id="sf-keep" type="button">Confirm</button></div>
       <small>Until this is confirmed, scans from this scanner stay on this computer and are not sent to Talio.</small></div>`;
   };
   $("#sf-match").onclick = async () => {
     if (hotel == null || hotel === "") { $("#sf-res").innerHTML = '<div class="note a">Check and save the hotel code first.</div>'; return; }
     $("#sf-res").innerHTML = '<div class="note" style="background:var(--soft)">Reading the scanner users and comparing with Talio…</div>';
     try { const r = await api("/api/device-match", body()); $("#sf-res").innerHTML = confirmBox(r);
-      if ($("#sf-best")) $("#sf-best").onclick = () => { hotel = r.best_hotel_id; $("#sfh-code").value = hotel; $("#sfh-msg").textContent = `✓ Saved: ${r.best_hotel_id} · ${r.best_hotel_name}`; $("#sf-match").click(); };
-      if ($("#sf-keep")) $("#sf-keep").onclick = () => { if (v("sf-typed").trim() === String(hotel)) { confirmed = true; $("#sf-res").innerHTML = '<div class="note g" style="background:var(--green2);color:#0B4F37">Hotel confirmed by you.</div>'; } else toast("The code doesn't match"); };
+      if ($("#sf-best")) $("#sf-best").onclick = () => { hotel = r.best_hotel_id; $("#sfh-code").value = hc(hotel); $("#sfh-msg").textContent = `✓ Saved: ${hc(r.best_hotel_id)} · ${r.best_hotel_name}`; $("#sf-match").click(); };
+      if ($("#sf-keep")) $("#sf-keep").onclick = () => { if (v("sf-typed").trim().toUpperCase() === hc(hotel).toUpperCase()) { confirmed = true; $("#sf-res").innerHTML = '<div class="note g" style="background:var(--green2);color:#0B4F37">Hotel confirmed by you.</div>'; } else toast("The code doesn't match"); };
     } catch (e) { $("#sf-res").innerHTML = `<div class="note a">${esc(e.message)}</div>`; }
   };
   $("#sf-cancel").onclick = () => cancel && cancel();
   $("#sf-save").onclick = async () => {
     if (!v("sf-name").trim() || !v("sf-host").trim()) { toast("Fill in the scanner name and IP address"); return; }
     if (hotel == null || hotel === "") { toast("Check and save the hotel code first"); return; }
+    if (sharedIds === null) { toast("Click Check next to the shared hotels first"); return; }
     const payload = {...body(), hotel_confirmed: confirmed, serial: serial || ""};
     try {
       let r;
@@ -430,7 +436,7 @@ function devices(first) {
    <div style="display:flex;flex-direction:column;gap:12px">${S.devices.map(x => `<button class="card" data-d="${esc(x.id)}" style="text-align:left;cursor:pointer;${x.id === DEV && !DEVEDIT ? "border:2px solid var(--blue)" : ""}">
      <div class="head"><h2>${esc(x.name)}</h2>${x.online ? '<span class="pill g">Online</span>' : x.online === 0 ? '<span class="pill r">Offline</span>' : '<span class="pill n">Not checked</span>'}</div>
      <div style="color:var(--sub)">${esc(BRANDS.find(b => b[0] === x.brand)?.[1] || x.brand)} · ${esc(x.address)}</div>
-     <div style="font-size:13px;color:${x.hotel_confirmed ? "var(--sub)" : "var(--amber)"}">${x.hotel_confirmed ? "🔒 Locked to hotel " + esc(x.hotel_id) + (x.shared_hotel_ids && x.shared_hotel_ids.length ? " · shared with " + esc(x.shared_hotel_ids.join(", ")) : "") + (x.serial ? " · serial " + esc(x.serial) : "") : "Hotel " + esc(x.hotel_id ?? "not set") + " not confirmed · scans are held"}</div>
+     <div style="font-size:13px;color:${x.hotel_confirmed ? "var(--sub)" : "var(--amber)"}">${x.hotel_confirmed ? "🔒 Locked to hotel " + esc(hc(x.hotel_id)) + (x.shared_hotel_ids && x.shared_hotel_ids.length ? " · shared with " + esc(hcs(x.shared_hotel_ids)) : "") + (x.serial ? " · serial " + esc(x.serial) : "") : "Hotel " + esc(x.hotel_id != null ? hc(x.hotel_id) : "not set") + " not confirmed · scans are held"}</div>
      ${x.last_error && !x.online ? `<small style="color:var(--red)">${esc(x.last_error)}</small>` : ""}</button>`).join("") || '<div class="card">No scanners yet. Click "+ Add scanner".</div>'}</div>
    <div style="grid-column:span 2;min-width:0;display:flex;flex-direction:column;gap:20px">
    ${DEVEDIT ? `<div class="card"><h2 style="font-size:17px">${editing ? "Edit scanner · " + esc(editing.name) : "Add a scanner"}</h2>${scannerForm(editing)}</div>`

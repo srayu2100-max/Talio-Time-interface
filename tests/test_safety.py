@@ -81,6 +81,11 @@ def test_hotel_code_check_and_admin_password(cfg):
                                                         "active": True}
         assert call("/api/hotel-check?code=XYZ")[1]["found"] is False
         assert call("/api/hotel-check?code=99")[1]["found"] is False
+        # a hotel added in Talio a moment ago is found at once (no waiting for the 5-minute hotel list)
+        assert call("/api/hotel-check?code=LPQPEEL2")[1]["found"] is False
+        eng.cloud.extra_hotels = [{"id": 13, "code": "LPQPEEL2", "name": "Pestlab Eco Exterminator Lao", "active": True}]
+        r = call("/api/hotel-check?code=lpqpeel2")[1]
+        assert r["found"] and r["id"] == 13 and r["code"] == "LPQPEEL2"
         code, r = call("/api/device-match", {"original_id": "dev1", "hotel_id": 3})
         assert code == 200 and r["best_hotel_id"] == 4 and not r["ok"]
         # changing the hotel of a saved scanner needs the admin password

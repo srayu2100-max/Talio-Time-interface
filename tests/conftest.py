@@ -53,9 +53,11 @@ class FakeCloud:
     def employees(self, hotels):
         return list(self._employees)
 
+    extra_hotels: list = []      # hotels "added in Talio" during a test
+
     def hotels(self):
         return [{"id": 3, "code": "PLP", "name": "Pullman Luang Prabang", "active": True},
-                {"id": 4, "name": "So Sofitel Huhain", "active": False}]
+                {"id": 4, "name": "So Sofitel Huhain", "active": False}] + list(self.extra_hotels)
 
     def replace_device_users(self, device_id, rows):
         self.device_users[device_id] = rows

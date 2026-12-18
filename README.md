@@ -99,6 +99,9 @@ same punches as myHR, switch ZeeControl off.
 - **Hotel code (v1.3.0):** set each hotel's code in Talio › Hotel Setup › Hotel code (Talio Time): the airport code (IATA) then the hotel part, e.g. `LPQPLP`.
   Talio Time also still accepts the hotel's number.
 - Each scanner has **its own hotel code**. Scans are matched only to employees of that hotel.
+- **A new hotel joins the cluster:** nothing to install or update. Add the hotel in Talio and give it a code in
+  Hotel Setup, then type that code in Talio Time and click **Check → Save**. If a code isn't in the saved hotel list,
+  Talio Time reads the list from Talio again, so a hotel added a minute ago is found at once.
 - **Shared cluster scanner:** in the scanner form, add the codes of other hotels whose staff also scan there
   (for example `1, 3`). Their staff are sent to the scanner and their scans are matched to them.
 - **Same employee number in two hotels:** the scanner's own hotel wins. If neither hotel is the scanner's own,
