@@ -44,7 +44,7 @@ are written from their public protocols and have not been tested on real hardwar
    or `-x86_64.dmg` (Intel) from the GitHub release, open it and drag **Talio Time** to Applications.
    The first time, right-click the app → **Open** (it isn't signed by Apple yet; if macOS still blocks it,
    System Settings → Privacy & Security → **Open Anyway**). Talio Time opens in its own window with a
-   **setup wizard**: database key and hotel code — the letters set in Talio › Hotel Setup, e.g. `PLP` (Check → Save), then your scanner (Test scanner, Check
+   **setup wizard**: database key and hotel code — the letters set in Talio › Hotel Setup, e.g. `LPQPLP` (airport code + hotel; Check → Save), then your scanner (Test scanner, Check
    staff match, Save). Syncing runs in the background, so closing the window keeps it going; turn on
    **Start at login** in Schedule & settings → This app.
 
@@ -96,7 +96,7 @@ same punches as myHR, switch ZeeControl off.
 
 - Install Talio Time on **one computer per site** (or one computer for several hotels on the same network).
   All of them send to the same Talio database.
-- **Hotel code (v1.3.0):** set each hotel's code in Talio › Hotel Setup › Hotel code (Talio Time), e.g. `PLP`.
+- **Hotel code (v1.3.0):** set each hotel's code in Talio › Hotel Setup › Hotel code (Talio Time): the airport code (IATA) then the hotel part, e.g. `LPQPLP`.
   Talio Time also still accepts the hotel's number.
 - Each scanner has **its own hotel code**. Scans are matched only to employees of that hotel.
 - **Shared cluster scanner:** in the scanner form, add the codes of other hotels whose staff also scan there

@@ -278,7 +278,7 @@ class App:
         """Find a hotel by its code from Talio › Hotel Setup (letters, e.g. PLP) or by its number (e.g. 3)."""
         code = str(code).strip().upper()
         if not code:
-            return {"found": False, "error": "Type the hotel code from Talio › Hotel Setup, for example PLP"}
+            return {"found": False, "error": "Type the hotel code from Talio › Hotel Setup, for example LPQPLP"}
         rows = self.hotels()
         if not rows:
             return {"found": False, "error": "Can't read hotels: connect to the database first"}

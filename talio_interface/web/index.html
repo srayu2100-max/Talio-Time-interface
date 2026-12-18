@@ -263,8 +263,8 @@ function bindDb(after) {
 function hotelBox(id, code, title, name) {
   return `<div class="card" style="border:2px solid var(--blue);gap:8px;padding:16px">
    <label for="${id}-code" style="font-weight:600">${title || "Hotel or business code"}</label>
-   <small style="color:var(--muted)">Type the hotel code from Talio › Hotel Setup (for example PLP), click Check to see which hotel or business it is, then Save.</small>
-   <div class="row"><input class="in" id="${id}-code" style="width:140px;text-transform:uppercase" value="${esc(code ?? "")}" placeholder="e.g. PLP">
+   <small style="color:var(--muted)">Type the hotel code from Talio › Hotel Setup (for example LPQPLP: airport code + hotel), click Check to see which hotel or business it is, then Save.</small>
+   <div class="row"><input class="in" id="${id}-code" style="width:140px;text-transform:uppercase" value="${esc(code ?? "")}" placeholder="e.g. LPQPLP">
     <button class="btn" id="${id}-check" type="button">Check</button><button class="btn p" id="${id}-save" type="button" disabled>Save</button></div>
    <div id="${id}-msg" style="font-weight:600;color:var(--muted)">${code != null && code !== "" ? "✓ Saved: " + esc(code) + (name ? " · " + esc(name) : "") : "No hotel saved yet"}</div></div>`;
 }
@@ -303,8 +303,8 @@ function scannerForm(d) {
    ${hotelBox("sfh", d ? d.hotel_id : (SETT && SETT.hotel_id), "Hotel or business for this scanner")}
    <div class="card" style="gap:8px;padding:16px">
     <label for="sf-shared" style="font-weight:600">Cluster: also used by staff of other hotels (optional)</label>
-    <small style="color:var(--muted)">Only if staff from other hotels in the cluster scan on this scanner. Type their hotel codes, for example <b>PLP, TLH</b>, then Check. Leave empty if only this hotel's staff use it.</small>
-    <div class="row"><input class="in" id="sf-shared" style="width:200px" value="${esc(d && d.shared_hotel_ids ? d.shared_hotel_ids.join(", ") : "")}" placeholder="e.g. PLP, TLH"><button class="btn" id="sf-shared-check" type="button">Check</button></div>
+    <small style="color:var(--muted)">Only if staff from other hotels in the cluster scan on this scanner. Type their hotel codes, for example <b>LPQPLP, VTETLH</b>, then Check. Leave empty if only this hotel's staff use it.</small>
+    <div class="row"><input class="in" id="sf-shared" style="width:200px" value="${esc(d && d.shared_hotel_ids ? d.shared_hotel_ids.join(", ") : "")}" placeholder="e.g. LPQPLP, VTETLH"><button class="btn" id="sf-shared-check" type="button">Check</button></div>
     <div id="sf-shared-msg" style="font-weight:600;color:var(--muted)">${d && d.shared_hotel_ids && d.shared_hotel_ids.length ? "Shared with hotels " + esc(d.shared_hotel_ids.join(", ")) : "Not shared"}</div></div>
    <div class="row"><button class="btn" id="sf-test" type="button">Test scanner</button><button class="btn" id="sf-match" type="button">Check staff match</button><span id="sf-tmsg" style="color:var(--muted)"></span></div>
    <div id="sf-res"></div>
