@@ -130,6 +130,8 @@ class App:
         return {
             "site_name": c.site_name, "timezone": c.timezone, "config_path": str(c.path),
             "hotel_id": c.hotel_id, "devices_count": len(c.devices), "key_set": bool(c.supabase_key),
+            "hotel_code": next((h.get("code") for h in (self.hotels() if c.supabase_key and c.hotel_id is not None else [])
+                                if h.get("id") == c.hotel_id), None),
             "hotel_name": next((h.get("name") for h in (self.hotels() if c.supabase_key and c.hotel_id is not None else [])
                                 if h.get("id") == c.hotel_id), None),
             "attendance": {"direction": c.direction, "double_scan_seconds": c.double_scan_seconds,
@@ -273,15 +275,18 @@ class App:
         return info
 
     def hotel_check(self, code: str) -> dict:
-        code = str(code).strip()
-        if not code.isdigit():
-            return {"found": False, "error": "The code is a number, for example 4"}
-        for h in self.hotels():
-            if str(h.get("id")) == code:
-                return {"found": True, "id": h["id"], "name": h.get("name"), "active": bool(h.get("active", True))}
-        if not self.hotels():
+        """Find a hotel by its code from Talio › Hotel Setup (letters, e.g. PLP) or by its number (e.g. 3)."""
+        code = str(code).strip().upper()
+        if not code:
+            return {"found": False, "error": "Type the hotel code from Talio › Hotel Setup, for example PLP"}
+        rows = self.hotels()
+        if not rows:
             return {"found": False, "error": "Can't read hotels: connect to the database first"}
-        return {"found": False, "error": f"No hotel or business with code {code} in Talio"}
+        for h in rows:
+            if (h.get("code") and str(h["code"]).upper() == code) or (code.isdigit() and str(h.get("id")) == code):
+                return {"found": True, "id": h["id"], "code": h.get("code") or str(h["id"]), "name": h.get("name"),
+                        "active": bool(h.get("active", True))}
+        return {"found": False, "error": f"No hotel or business with code {code} in Talio. Check it in Talio › Hotel Setup"}
 
     def device_match(self, body: dict) -> dict:
         """Connect to the scanner in the form and compare its users with the chosen hotel's staff."""

@@ -54,7 +54,7 @@ class FakeCloud:
         return list(self._employees)
 
     def hotels(self):
-        return [{"id": 3, "name": "Pullman Luang Prabang", "active": True},
+        return [{"id": 3, "code": "PLP", "name": "Pullman Luang Prabang", "active": True},
                 {"id": 4, "name": "So Sofitel Huhain", "active": False}]
 
     def replace_device_users(self, device_id, rows):

@@ -82,7 +82,11 @@ class Cloud:
 
     def hotels(self) -> list[dict]:
         """Every hotel with its code (id), name and whether it is active."""
-        return self._req("GET", "/hotel", params={"select": "id,name,short_name,active", "order": "id"}, tries=1).json()
+        # "code" is the hotel code set in Talio › Hotel Setup (v1.3.0); an older database without it still works.
+        try:
+            return self._req("GET", "/hotel", params={"select": "id,code,name,short_name,active", "order": "id"}, tries=1).json()
+        except Exception:
+            return self._req("GET", "/hotel", params={"select": "id,name,short_name,active", "order": "id"}, tries=1).json()
 
     # ---- devices --------------------------------------------------------
     def upsert_devices(self, rows: list[dict]):

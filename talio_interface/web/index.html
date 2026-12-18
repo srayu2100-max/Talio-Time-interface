@@ -245,7 +245,7 @@ function dbCard() {
     <label class="f">Secret key<input class="in" id="db-key" type="password" autocomplete="off" placeholder="${sv.key_set ? "Saved · paste a new one to change it" : "Paste the secret key (sb_secret_…)"}"></label></div>
    <div class="row"><button class="btn p" id="db-save">Save &amp; test connection</button><span id="db-msg" style="color:var(--muted)"></span></div>
    <small style="color:var(--muted)">Find the key in Supabase → Project Settings → API Keys → <b>secret</b> key. Not the publishable / anon key. It is saved only on this computer.</small>
-   ${hotelBox("dbh", SETT ? SETT.hotel_id : null, "Hotel or business · where the scans go", SETT ? SETT.hotel_name : null)}
+   ${hotelBox("dbh", SETT ? (SETT.hotel_code ?? SETT.hotel_id) : null, "Hotel or business · where the scans go", SETT ? SETT.hotel_name : null)}
    ${sv.ok ? "" : '<small style="color:var(--amber)">Connect first (Save &amp; test connection), then Check and Save the hotel code. Until a hotel is saved, scans stay on this computer and nothing is sent.</small>'}</div>`;
 }
 function bindDb(after) {
@@ -263,8 +263,8 @@ function bindDb(after) {
 function hotelBox(id, code, title, name) {
   return `<div class="card" style="border:2px solid var(--blue);gap:8px;padding:16px">
    <label for="${id}-code" style="font-weight:600">${title || "Hotel or business code"}</label>
-   <small style="color:var(--muted)">Type the code from Talio, click Check to see which hotel or business it is, then Save.</small>
-   <div class="row"><input class="in" id="${id}-code" style="width:120px" value="${esc(code ?? "")}" placeholder="e.g. 4" inputmode="numeric">
+   <small style="color:var(--muted)">Type the hotel code from Talio › Hotel Setup (for example PLP), click Check to see which hotel or business it is, then Save.</small>
+   <div class="row"><input class="in" id="${id}-code" style="width:140px;text-transform:uppercase" value="${esc(code ?? "")}" placeholder="e.g. PLP">
     <button class="btn" id="${id}-check" type="button">Check</button><button class="btn p" id="${id}-save" type="button" disabled>Save</button></div>
    <div id="${id}-msg" style="font-weight:600;color:var(--muted)">${code != null && code !== "" ? "✓ Saved: " + esc(code) + (name ? " · " + esc(name) : "") : "No hotel saved yet"}</div></div>`;
 }
@@ -276,13 +276,13 @@ function bindHotel(id, onSave) {
     msg("Checking…", "var(--muted)");
     try {
       const r = await api("/api/hotel-check?code=" + encodeURIComponent(v(id + "-code")));
-      if (r.found) { found = r; $("#" + id + "-save").disabled = false; msg(`Found: ${r.id} · ${r.name}${r.active ? "" : " (inactive in Talio)"} · click Save`, "#232DA0"); }
+      if (r.found) { found = r; $("#" + id + "-save").disabled = false; msg(`Found: ${r.code} · ${r.name}${r.active ? "" : " (inactive in Talio)"} · click Save`, "#232DA0"); }
       else { msg(r.error, "var(--red)"); }
     } catch (e) { msg(e.message, "var(--red)"); }
   };
   $("#" + id + "-save").onclick = async () => {
     if (!found) return;
-    try { await onSave(found); $("#" + id + "-save").disabled = true; msg(`✓ Saved: ${found.id} · ${found.name}`, "var(--green)"); }
+    try { await onSave(found); $("#" + id + "-save").disabled = true; msg(`✓ Saved: ${found.code} · ${found.name}`, "var(--green)"); }
     catch (e) { msg(e.message, "var(--red)"); }
   };
 }
@@ -303,8 +303,8 @@ function scannerForm(d) {
    ${hotelBox("sfh", d ? d.hotel_id : (SETT && SETT.hotel_id), "Hotel or business for this scanner")}
    <div class="card" style="gap:8px;padding:16px">
     <label for="sf-shared" style="font-weight:600">Cluster: also used by staff of other hotels (optional)</label>
-    <small style="color:var(--muted)">Only if staff from other hotels in the cluster scan on this scanner. Type their codes, for example <b>1, 3</b>, then Check. Leave empty if only this hotel's staff use it.</small>
-    <div class="row"><input class="in" id="sf-shared" style="width:200px" value="${esc(d && d.shared_hotel_ids ? d.shared_hotel_ids.join(", ") : "")}" placeholder="e.g. 1, 3"><button class="btn" id="sf-shared-check" type="button">Check</button></div>
+    <small style="color:var(--muted)">Only if staff from other hotels in the cluster scan on this scanner. Type their hotel codes, for example <b>PLP, TLH</b>, then Check. Leave empty if only this hotel's staff use it.</small>
+    <div class="row"><input class="in" id="sf-shared" style="width:200px" value="${esc(d && d.shared_hotel_ids ? d.shared_hotel_ids.join(", ") : "")}" placeholder="e.g. PLP, TLH"><button class="btn" id="sf-shared-check" type="button">Check</button></div>
     <div id="sf-shared-msg" style="font-weight:600;color:var(--muted)">${d && d.shared_hotel_ids && d.shared_hotel_ids.length ? "Shared with hotels " + esc(d.shared_hotel_ids.join(", ")) : "Not shared"}</div></div>
    <div class="row"><button class="btn" id="sf-test" type="button">Test scanner</button><button class="btn" id="sf-match" type="button">Check staff match</button><span id="sf-tmsg" style="color:var(--muted)"></span></div>
    <div id="sf-res"></div>
@@ -316,14 +316,18 @@ function bindScanner(d, done, cancel) {
   $("#sf-brand").onchange = () => { const br = BRANDS.find(x => x[0] === v("sf-brand")); $("#sf-port").value = br[2]; showFor(); };
   showFor();
   bindHotel("sfh", async (h) => { hotel = h.id; confirmed = false; $("#sf-res").innerHTML = '<div class="note a">Hotel changed. Click <b>Check staff match</b> to confirm it is the right hotel.</div>'; });
-  const sharedList = () => v("sf-shared").split(/[\s,;]+/).filter(x => /^\d+$/.test(x)).map(Number).filter(x => x !== hotel);
+  // other hotels' codes (letters, e.g. PLP) or numbers; letters are turned into numbers by Check
+  let sharedIds = d && d.shared_hotel_ids ? d.shared_hotel_ids.slice() : [];
+  const sharedTokens = () => v("sf-shared").split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+  const sharedList = () => sharedIds.filter(x => x !== hotel);
   const body = () => ({original_id: d ? d.id : undefined, brand: v("sf-brand"), name: v("sf-name").trim(), host: v("sf-host").trim(),
     port: v("sf-port"), comm_key: v("sf-comm"), username: v("sf-user"), password: v("sf-pass"), device_number: v("sf-devno"), hotel_id: hotel,
     shared_hotel_ids: sharedList()});
   $("#sf-shared").oninput = () => { confirmed = false; $("#sf-shared-msg").textContent = "Not checked yet"; $("#sf-shared-msg").style.color = "var(--muted)"; };
   $("#sf-shared-check").onclick = async () => {
-    const ids = sharedList(), out = [], bad = [];
-    for (const id of ids) { const r = await api("/api/hotel-check?code=" + id).catch(() => ({found: false})); r.found ? out.push(`${r.id} · ${r.name}`) : bad.push(id); }
+    const ids = sharedTokens(), out = [], bad = [], got = [];
+    for (const id of ids) { const r = await api("/api/hotel-check?code=" + encodeURIComponent(id)).catch(() => ({found: false})); if (r.found) { out.push(`${r.code} · ${r.name}`); got.push(r.id); } else bad.push(id); }
+    sharedIds = bad.length ? sharedIds : got;
     const m = $("#sf-shared-msg");
     if (bad.length) { m.textContent = "Not found in Talio: " + bad.join(", "); m.style.color = "var(--red)"; }
     else if (!ids.length) { m.textContent = "Not shared"; m.style.color = "var(--muted)"; }

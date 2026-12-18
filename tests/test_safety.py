@@ -74,8 +74,12 @@ def test_hotel_code_check_and_admin_password(cfg):
     opener.addheaders = [("Authorization", auth)]
     urllib.request.install_opener(opener)
     try:
-        assert call("/api/hotel-check?code=4")[1] == {"found": True, "id": 4, "name": "So Sofitel Huhain",
+        assert call("/api/hotel-check?code=4")[1] == {"found": True, "id": 4, "code": "4", "name": "So Sofitel Huhain",
                                                       "active": False}
+        # the hotel code from Talio › Hotel Setup (letters), any case
+        assert call("/api/hotel-check?code=plp")[1] == {"found": True, "id": 3, "code": "PLP", "name": "Pullman Luang Prabang",
+                                                        "active": True}
+        assert call("/api/hotel-check?code=XYZ")[1]["found"] is False
         assert call("/api/hotel-check?code=99")[1]["found"] is False
         code, r = call("/api/device-match", {"original_id": "dev1", "hotel_id": 3})
         assert code == 200 and r["best_hotel_id"] == 4 and not r["ok"]
