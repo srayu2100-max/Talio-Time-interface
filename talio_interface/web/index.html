@@ -238,6 +238,7 @@ let SETT = null;
 async function loadSett() { SETT = await api("/api/settings"); await loadHC(); return SETT; }
 const v = (id) => ($("#" + id) || {}).value || "";
 
+let DBMSG = "";   // result of the last "Save & test connection": kept so it stays on screen after the page redraws
 function dbCard() {
   const sv = S.server;
   return `<div class="card" style="${sv.ok ? "" : "border:2px solid #F1C3C3"}">
@@ -248,7 +249,7 @@ function dbCard() {
    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px">
     <label class="f">Server URL<input class="in" id="db-url" value="${esc(sv.url || "")}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
     <label class="f">Secret key<input class="in" id="db-key" type="password" autocomplete="off" placeholder="${sv.key_set ? "Saved · paste a new one to change it" : "Paste the secret key (sb_secret_…)"}"></label></div>
-   <div class="row"><button class="btn p" id="db-save">Save &amp; test connection</button><span id="db-msg" style="color:var(--muted)"></span></div>
+   <div class="row"><button class="btn p" id="db-save">Save &amp; test connection</button><span id="db-msg" style="color:var(--muted)">${DBMSG}</span></div>
    <small style="color:var(--muted)">Find the key in Supabase → Project Settings → API Keys → <b>secret</b> key. Not the publishable / anon key. It is saved only on this computer.</small>
    ${hotelBox("dbh", SETT ? (SETT.hotel_code ?? SETT.hotel_id) : null, "Hotel or business · where the scans go", SETT ? SETT.hotel_name : null)}
    ${sv.ok ? "" : '<small style="color:var(--amber)">Connect first (Save &amp; test connection), then Check and Save the hotel code. Until a hotel is saved, scans stay on this computer and nothing is sent.</small>'}</div>`;
@@ -257,11 +258,13 @@ function bindDb(after) {
   if ($("#dbh-code")) bindHotel("dbh", async (h) => { await api("/api/settings", {hotel_id: h.id}); await loadSett(); if (after) after(S.server.ok); });
   $("#db-save").onclick = async () => {
     $("#db-msg").textContent = "Connecting…";
+    const at = () => " <small style='color:var(--muted);font-weight:400'>· tested " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) + "</small>";
     try {
       const r = await api("/api/cloud", {url: v("db-url"), key: v("db-key")});
-      $("#db-msg").innerHTML = r.server.ok ? '<b style="color:var(--green)">✓ Connected</b>' : `<b style="color:var(--red)">Not connected: ${esc(r.server.error)}</b>`;
+      DBMSG = (r.server.ok ? '<b style="color:var(--green)">✓ Connected</b>' : `<b style="color:var(--red)">Not connected: ${esc(r.server.error)}</b>`) + at();
+      $("#db-msg").innerHTML = DBMSG;
       await refresh(); if (after) after(r.server.ok);
-    } catch (e) { $("#db-msg").innerHTML = `<b style="color:var(--red)">${esc(e.message)}</b>`; }
+    } catch (e) { DBMSG = `<b style="color:var(--red)">${esc(e.message)}</b>` + at(); $("#db-msg").innerHTML = DBMSG; }
   };
 }
 
