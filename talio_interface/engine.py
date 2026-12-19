@@ -8,6 +8,7 @@ import logging
 import socket
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -148,8 +149,7 @@ class Engine:
             since = datetime.now(timezone.utc) - timedelta(days=self.cfg.first_sync_days)
         else:
             since = None
-        with self.make_driver(d) as dr:
-            self.check_identity(d, dr)
+        with self.connect(d) as dr:
             punches = dr.fetch_attendance(since)
             new = self.store.add_punches(punches)
             dr.ack_attendance(punches)
@@ -160,6 +160,41 @@ class Engine:
                 fields["last_punch_utc"] = utc_iso(latest)
         self.store.update_device_state(d.id, **fields)
         return new
+
+    @contextmanager
+    def connect(self, d):
+        """Open a scanner, refusing a different scanner at a locked scanner's address (serial lock)."""
+        with self.make_driver(d) as dr:
+            self.check_identity(d, dr)
+            yield dr
+
+    @staticmethod
+    def hotel_hold(d) -> Optional[str]:
+        """Why nothing may be sent to or copied from this scanner yet, or None if its hotel is set and confirmed."""
+        if d.hotel_id is None:
+            return "skipped: set the hotel code for this scanner first"
+        if not d.hotel_confirmed:
+            return "skipped: the hotel of this scanner is not confirmed (Devices > Check staff match)"
+        return None
+
+    def person_hotel(self, d, user_id: str, emp_hotels: dict = None):
+        """The hotel a scanner user belongs to, among this scanner's hotels.
+        Returns (hotel_id, None), or (None, reason) when it can't be told safely."""
+        if emp_hotels is None:
+            emp_hotels = self.employee_hotels()
+        found = emp_hotels.get(str(user_id).strip(), set()) & set(d.hotel_ids)
+        if d.hotel_id in found or not found:
+            return d.hotel_id, None          # own hotel wins; not a Talio employee: keep under the scanner's hotel
+        if len(found) == 1:
+            return next(iter(found)), None
+        return None, "same employee no. in two hotels"
+
+    def employee_hotels(self) -> dict:
+        out: dict = {}
+        for e in self.store.employees():
+            if e.employee_no and e.hotel_id is not None:
+                out.setdefault(e.employee_no, set()).add(e.hotel_id)
+        return out
 
     def check_identity(self, d, dr):
         """Refuse a different scanner answering at a locked scanner's address."""
@@ -337,7 +372,7 @@ class Engine:
 
     def refresh_device_users(self, d, dr: Driver = None) -> list[DeviceUser]:
         if dr is None:
-            with self.make_driver(d) as dr2:
+            with self.connect(d) as dr2:
                 users = dr2.list_users()
         else:
             users = dr.list_users()
@@ -349,10 +384,11 @@ class Engine:
         do = {"add": o.get("add", True), "update": o.get("update", True), "remove": o.get("remove_left", False)}
 
         def one(d):
-            if d.hotel_id is None and not o.get("allow_no_hotel"):
-                return "skipped: set hotel_id for this scanner first"
+            hold = self.hotel_hold(d)
+            if hold and not o.get("allow_no_hotel"):
+                return hold
             counts = {"add": 0, "update": 0, "remove": 0}
-            with self.make_driver(d) as dr:
+            with self.connect(d) as dr:
                 self.refresh_device_users(d, dr)
                 for row in self.employee_plan(d):
                     ch = row["change"]
@@ -374,6 +410,9 @@ class Engine:
 
     def job_upload_device_users(self) -> str:
         def one(d):
+            hold = self.hotel_hold(d)
+            if hold:
+                return hold
             users = self.refresh_device_users(d)
             self.cloud.replace_device_users(d.id, [
                 {"device_id": d.id, "device_user_id": u.user_id, "name": u.name, "privilege": u.privilege,
@@ -385,38 +424,61 @@ class Engine:
     # ---- fingerprint & face templates ----------------------------------
     def job_backup_templates(self) -> str:
         def one(d):
-            if d.hotel_id is None:
-                return "skipped: set hotel_id for this scanner first"
-            with self.make_driver(d) as dr:
+            hold = self.hotel_hold(d)
+            if hold:
+                return hold
+            with self.connect(d) as dr:
                 tpls = dr.get_templates()
-            self.cloud.upsert_templates([
-                {"hotel_id": d.hotel_id, "device_user_id": t.user_id, "kind": t.kind, "finger_index": t.index,
-                 "template": base64.b64encode(t.data).decode(), "valid": t.valid, "size": len(t.data),
-                 "source_device_id": d.id, "device_brand": d.brand, "updated_at": now_utc()} for t in tpls])
+            emp_hotels, rows, skipped = self.employee_hotels(), [], set()
+            for t in tpls:
+                h, why = self.person_hotel(d, t.user_id, emp_hotels)
+                if h is None:                     # never guess whose fingerprint it is
+                    skipped.add(t.user_id)
+                    continue
+                rows.append({"hotel_id": h, "device_user_id": t.user_id, "kind": t.kind, "finger_index": t.index,
+                             "template": base64.b64encode(t.data).decode(), "valid": t.valid, "size": len(t.data),
+                             "source_device_id": d.id, "device_brand": d.brand, "updated_at": now_utc()})
+            self.cloud.upsert_templates(rows)
             self.store.record_templates(d.id, [(t.user_id, t.kind, t.index, len(t.data)) for t in tpls])
-            return f"{len(tpls)} templates backed up"
+            msg = f"{len(rows)} templates backed up"
+            if skipped:
+                msg += f"; not backed up for {len(skipped)} staff with the same employee no. in two hotels: " \
+                       + ", ".join(sorted(skipped))
+            return msg
         self.cloud.upsert_devices(self._device_rows())
         return self._per_device(TEMPLATES, one)
 
     def job_restore_templates(self, device_id: str = None) -> str:
         def one(d):
-            if d.hotel_id is None:
-                return "skipped: set hotel_id for this scanner first"
-            by_user: dict = {}
-            rows_t = [r for h in d.hotel_ids for r in self.cloud.templates(h, d.brand)]
-            for r in rows_t:
-                if r.get("kind") == "finger":
-                    by_user.setdefault(r["device_user_id"], []).append(
-                        Template(r["device_user_id"], "finger", int(r["finger_index"]),
-                                 base64.b64decode(r["template"]), int(r.get("valid") or 1)))
-            done = 0
-            with self.make_driver(d) as dr:
+            hold = self.hotel_hold(d)
+            if hold:
+                return hold
+            by_hotel_user: dict = {}             # (hotel, user) -> fingerprints; hotels are never mixed
+            for h in d.hotel_ids:
+                for r in self.cloud.templates(h, d.brand):
+                    if r.get("kind") == "finger":
+                        by_hotel_user.setdefault((h, r["device_user_id"]), []).append(
+                            Template(r["device_user_id"], "finger", int(r["finger_index"]),
+                                     base64.b64decode(r["template"]), int(r.get("valid") or 1)))
+            emp_hotels, done, skipped = self.employee_hotels(), 0, []
+            with self.connect(d) as dr:
                 for u in self.refresh_device_users(d, dr):
-                    if u.fingerprints == 0 and u.user_id in by_user:
-                        dr.save_templates(u, by_user[u.user_id])
+                    if u.fingerprints:
+                        continue
+                    h, why = self.person_hotel(d, u.user_id, emp_hotels)
+                    if h is None:
+                        skipped.append(u.user_id)
+                        continue
+                    tpl = by_hotel_user.get((h, u.user_id))
+                    if tpl:
+                        dr.save_templates(u, tpl)
                         done += 1
                 self.refresh_device_users(d, dr)
-            return f"fingerprints copied for {done} staff"
+            msg = f"fingerprints copied for {done} staff"
+            if skipped:
+                msg += f"; not copied for {len(skipped)} with the same employee no. in two hotels: " \
+                       + ", ".join(sorted(skipped))
+            return msg
         if device_id:
             return one(self.cfg.device(device_id))
         return self._per_device(TEMPLATES, one)
@@ -424,7 +486,7 @@ class Engine:
     # ---- housekeeping ---------------------------------------------------
     def job_time_sync(self) -> str:
         def one(d):
-            with self.make_driver(d) as dr:
+            with self.connect(d) as dr:
                 dr.set_time(datetime.now(dr.tz))
             return "time set"
         return self._per_device(SET_TIME, one)
@@ -453,7 +515,7 @@ class Engine:
 
     def safe_clear_attendance(self, d) -> str:
         """Clear a scanner's attendance only if every record on it is already in the cloud."""
-        with self.make_driver(d) as dr:
+        with self.connect(d) as dr:
             punches = dr.fetch_attendance(None)
             if self.store.add_punches(punches) or self.store.waiting_count():
                 self.job_upload_attendance()       # make sure the latest scans are in the cloud first
@@ -471,7 +533,7 @@ class Engine:
         d = self.cfg.device(device_id)
         with self.lock:
             if action == "info":
-                with self.make_driver(d) as dr:
+                with self.make_driver(d) as dr:   # read-only: shows the serial even when it is the wrong scanner
                     info = dr.info()
                 info["capabilities"] = sorted(dr.capabilities)
                 self.store.update_device_state(d.id, info=info, online=1, last_ok_utc=now_utc())
@@ -479,7 +541,7 @@ class Engine:
             if action == "download":
                 return f"{self.download_device(d)} new scans"
             if action == "sync_time":
-                with self.make_driver(d) as dr:
+                with self.connect(d) as dr:
                     dr.set_time(datetime.now(dr.tz))
                 return "device time set from this computer"
             if action == "read_users":
@@ -490,7 +552,7 @@ class Engine:
                 return self.job_restore_templates(device_id)
             if action == "clear_attendance":
                 return self.safe_clear_attendance(d)
-            with self.make_driver(d) as dr:
+            with self.connect(d) as dr:
                 if action == "restart":
                     dr.restart()
                     return "restarting"
