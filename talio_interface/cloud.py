@@ -111,6 +111,24 @@ class Cloud:
 
     # ---- employees ------------------------------------------------------
     def employees(self, hotel_ids: list[int]) -> list[Employee]:
+        """Staff for these hotels. Uses Talio's live HR list (talio.doc, via time_interface_staff) when the
+        database has it, else the older employee table."""
+        try:
+            rows = self._req("POST", "/rpc/time_interface_staff",
+                             json={"p_hotel_ids": list(hotel_ids) or None}, tries=1).json()
+        except CloudError as e:
+            if "time_interface_staff" not in str(e) and "PGRST202" not in str(e) and "404" not in str(e):
+                raise
+            rows = None
+        if rows is not None:
+            return [Employee(id=r["id"], employee_no=(r.get("employee_no") or "").strip(),
+                             full_name=r.get("full_name") or "", hotel_id=r.get("hotel_id"),
+                             position=r.get("position") or "", department=r.get("department") or "",
+                             active=bool(r.get("active")) and not r.get("left_on"), left_on=r.get("left_on"))
+                    for r in rows]
+        return self._employees_table(hotel_ids)
+
+    def _employees_table(self, hotel_ids: list[int]) -> list[Employee]:
         params = {"select": "id,employee_no,full_name,hotel_id,position,active,left_on,department(name)",
                   "order": "id"}
         if hotel_ids:

@@ -61,6 +61,7 @@ def test_statuses_normalise_timestamps(stub):
 
 def test_employees_mapping(stub):
     c, calls, replies = stub
+    replies[("POST", "/rest/v1/rpc/time_interface_staff")] = (404, {"message": "Could not find the function public.time_interface_staff"})
     replies[("GET", "/rest/v1/employee")] = (200, [
         {"id": "e1", "employee_no": " 630119 ", "full_name": "A", "hotel_id": 4, "position": "Chef",
          "active": True, "left_on": None, "department": {"name": "Kitchen"}},
@@ -80,3 +81,25 @@ def test_errors_are_clear(stub):
     replies[("GET", "/rest/v1/time_device")] = (404, {"message": 'relation "public.time_device" does not exist'})
     with pytest.raises(CloudError, match="migrations"):
         c.ping()
+
+
+def test_employees_from_talio_hr_list(stub):
+    """Staff come from Talio's live HR list (time_interface_staff) when the database has it."""
+    c, calls, replies = stub
+    replies[("POST", "/rest/v1/rpc/time_interface_staff")] = (200, [
+        {"id": "h90t", "employee_no": "PUL0001", "full_name": "Malai Maneecharoenlap", "hotel_id": 3,
+         "position": "PC Manager", "department": "HR", "active": True, "left_on": None, "source": "talio"}])
+    got = c.employees([3])
+    assert calls[-1]["body"] == {"p_hotel_ids": [3]}
+    assert [(e.employee_no, e.hotel_id, e.department, e.active) for e in got] == [("PUL0001", 3, "HR", True)]
+
+
+def test_employees_fall_back_to_table(stub):
+    c, calls, replies = stub
+    replies[("POST", "/rest/v1/rpc/time_interface_staff")] = (404, {
+        "code": "PGRST202", "message": "Could not find the function public.time_interface_staff(p_hotel_ids)"})
+    replies[("GET", "/rest/v1/employee")] = (200, [
+        {"id": "a", "employee_no": "SOF0001", "full_name": "A", "hotel_id": 0, "position": "", "active": True,
+         "left_on": None, "department": {"name": "FO"}}])
+    got = c.employees([0])
+    assert calls[-1]["path"] == "/rest/v1/employee" and got[0].employee_no == "SOF0001"
