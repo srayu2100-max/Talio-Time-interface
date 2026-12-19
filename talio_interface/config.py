@@ -30,6 +30,8 @@ JOB_DEFAULTS: dict[str, dict[str, Any]] = {
     "export_attendance": {"label": "Export attendance file", "enabled": False, "at": ["23:30"],
                           "folder": "./export", "filename": "TA_%d%m%y.csv", "days_back": 1},
     "delete_device_attendance": {"label": "Delete attendance on scanners", "enabled": False, "at": ["04:00"]},
+    "backup_database": {"label": "Database backup → backup folder", "enabled": True, "at": ["01:30"],
+                        "keep_days": 30},
     "update_app": {"label": "App update (new version from GitHub)", "enabled": True, "at": ["03:40"],
                    "auto_install": True},
 }
@@ -104,6 +106,8 @@ class AppConfig:
     devices: list
     jobs: dict
     notify: dict
+    backup_folder: Path = None          # attendance files and database copies
+    backup_attendance: bool = True      # write Backup/YYYY/MM/TA_YYYY-MM-DD.csv after each download
 
     @property
     def tz(self) -> ZoneInfo:
@@ -236,7 +240,22 @@ def parse(raw: dict, path: Path) -> AppConfig:
         direction=direction,
         double_scan_seconds=_int(att.get("double_scan_seconds", 60), "attendance.double_scan_seconds", 0, 3600),
         first_sync_days=_int(att.get("first_sync_days", 7), "attendance.first_sync_days", 0, 3650),
-        devices=devices, jobs=jobs, notify=raw.get("notify") or {})
+        devices=devices, jobs=jobs, notify=raw.get("notify") or {},
+        backup_folder=_backup_folder(raw.get("backup") or {}, data_dir),
+        backup_attendance=bool((raw.get("backup") or {}).get("attendance_files", True)))
+
+
+def default_backup_folder(data_dir: Path) -> Path:
+    docs = Path.home() / "Documents"
+    return docs / "Talio Time Backup" if docs.is_dir() else data_dir / "backup"
+
+
+def _backup_folder(b: dict, data_dir: Path) -> Path:
+    f = str(b.get("folder") or "").strip()
+    if not f:
+        return default_backup_folder(data_dir)
+    p = Path(os.path.expanduser(f))
+    return p if p.is_absolute() else (data_dir / p)
 
 
 def load(path: str | Path) -> AppConfig:

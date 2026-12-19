@@ -175,8 +175,14 @@ def run_window() -> int:
     url = f"http://{host}:{port}/" + ("#settings" if fresh or not cfg.supabase_key else "#home")
     try:
         import webview
+        class Api:                                  # called from the page: window.pywebview.api.choose_folder()
+            def choose_folder(self, start=""):
+                kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+                got = webview.windows[0].create_file_dialog(kind, directory=start or str(Path.home()))
+                return got[0] if got else None
+
         webview.create_window(APP_NAME, url, width=1380, height=900, min_size=(1024, 680),
-                              text_select=True)
+                              text_select=True, js_api=Api())
         webview.start()
     except Exception:                               # no embedded web view: use the browser
         webbrowser.open(url)

@@ -51,6 +51,15 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
 
+    def backup_to(self, path: Path):
+        """A consistent copy of the whole database, safe while Talio Time is running."""
+        dst = sqlite3.connect(str(path))
+        try:
+            with self._lock:
+                self._db.backup(dst)
+        finally:
+            dst.close()
+
     def close(self):
         with self._lock:
             self._db.close()

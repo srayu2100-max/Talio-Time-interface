@@ -20,7 +20,9 @@ jobs:
 
 
 @pytest.fixture
-def cfg(tmp_path):
+def cfg(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))      # never write into a real Documents folder
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     p = tmp_path / "config.yaml"
     p.write_text(BASE, encoding="utf-8")
     return cfgmod.load(p)

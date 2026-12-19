@@ -5,12 +5,14 @@ import base64
 import hmac
 import json
 import logging
+import os
 import shutil
 import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import yaml
@@ -161,10 +163,38 @@ class App:
                        "line": {"enabled": bool(ln.get("enabled")), "to": ln.get("to", ""),
                                 "token_set": bool(ln.get("channel_token"))}},
             "console": {"password_set": bool(c.console_password)},
+            "backup": {"folder": str(c.backup_folder), "attendance_files": c.backup_attendance,
+                       "database": c.jobs["backup_database"].enabled,
+                       "keep_days": c.jobs["backup_database"].options.get("keep_days", 30)},
             "login": login, "desktop": self.desktop}
 
     def update_settings(self, b: dict):
         raw = self._raw()
+        if "backup" in b:
+            bk = raw.get("backup") or {}
+            if "folder" in b["backup"]:
+                folder = Path(os.path.expanduser(str(b["backup"]["folder"]).strip()))
+                if not str(b["backup"]["folder"]).strip() or not folder.is_absolute():
+                    raise ValueError("Choose a full folder path for the backups, for example "
+                                     + str(Path.home() / "Documents" / "Talio Time Backup"))
+                try:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / ".talio-write-test").write_text("ok")
+                    (folder / ".talio-write-test").unlink()
+                except OSError as e:
+                    raise ValueError(f"Talio Time can't write to {folder}: {e}")
+                bk["folder"] = str(folder)
+            if "attendance_files" in b["backup"]:
+                bk["attendance_files"] = bool(b["backup"]["attendance_files"])
+            raw["backup"] = bk
+            jobs = raw.get("jobs") or {}
+            j = jobs.get("backup_database") or {}
+            if "database" in b["backup"]:
+                j["enabled"] = bool(b["backup"]["database"])
+            if "keep_days" in b["backup"]:
+                j["keep_days"] = max(1, min(3650, int(b["backup"]["keep_days"])))
+            jobs["backup_database"] = j
+            raw["jobs"] = jobs
         if "site_name" in b:
             raw["site_name"] = str(b["site_name"]).strip()
         if "timezone" in b:
@@ -506,6 +536,18 @@ def make_handler(app: App):
                     app.engine.note("info", "Service stopped from the app")
                     threading.Timer(0.5, app.on_quit).start()
                     return self._send(200, {"ok": True})
+                if parts == ["api", "backup", "open"]:
+                    folder = app.cfg.backup_folder
+                    folder.mkdir(parents=True, exist_ok=True)
+                    import subprocess
+                    import sys as _sys
+                    if _sys.platform == "darwin":
+                        subprocess.Popen(["open", str(folder)])
+                    elif os.name == "nt":
+                        os.startfile(str(folder))            # noqa: S606 - opens Explorer on the user's own folder
+                    else:
+                        subprocess.Popen(["xdg-open", str(folder)])
+                    return self._send(200, {"ok": True, "folder": str(folder)})
                 if parts == ["api", "update", "install"]:
                     from . import updater
                     if not app.on_quit:
@@ -537,7 +579,7 @@ def make_handler(app: App):
                     app.engine.note("info", f"{dev.name}: {action.replace('_', ' ')} → {msg}")
                     return self._send(200, {"ok": True, "message": msg})
                 return self._send(404, {"error": "not found"})
-            except ConfigError as e:
+            except (ConfigError, ValueError) as e:
                 return self._send(400, {"error": str(e)})
             except KeyError as e:
                 return self._send(404, {"error": f"not found: {e}"})

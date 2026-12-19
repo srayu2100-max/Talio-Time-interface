@@ -85,7 +85,7 @@ class Engine:
     # ---- running jobs ---------------------------------------------------
     JOBS = ("download_attendance", "upload_attendance", "download_employees", "upload_employees",
             "upload_device_users", "backup_templates", "restore_templates", "time_sync", "export_attendance",
-            "delete_device_attendance", "update_app")
+            "delete_device_attendance", "backup_database", "update_app")
 
     def run(self, name: str, manual: bool = False) -> tuple[bool, str]:
         if name not in self.JOBS:
@@ -155,6 +155,8 @@ class Engine:
             punches = dr.fetch_attendance(since)
             new = self.store.add_punches(punches)
             dr.ack_attendance(punches)
+        if new and self.cfg.backup_attendance:
+            self.backup_attendance_files({p.at.astimezone(self.cfg.tz).date().isoformat() for p in punches})
         fields = dict(online=1, last_ok_utc=now_utc(), last_error=None, offline_alerted=0)
         if punches:
             latest = max(p.at for p in punches)
@@ -556,6 +558,66 @@ class Engine:
                 return f"not cleared: {len(missing)} of {len(punches)} records are not in the cloud yet"
             dr.clear_attendance()
         return f"cleared {len(punches)} records (all were already in the cloud)"
+
+    # ---- backup folder --------------------------------------------------
+    CSV_HEAD = ["employee_no", "date", "time", "device", "in_out", "verified_by", "cloud_status"]
+
+    def _csv_rows(self, rows):
+        names = {d.id: d.name for d in self.cfg.devices}
+        for r in rows:
+            dt = datetime.fromisoformat(r["at_local"])
+            yield [r["user_id"], dt.strftime("%d/%m/%Y"), dt.strftime("%H:%M:%S"),
+                   names.get(r["device_id"], r["device_id"]), r["direction"] or "", r["verify"] or "",
+                   r["cloud_status"] or ("waiting" if not r["uploaded"] else "sent")]
+
+    def backup_attendance_files(self, dates) -> int:
+        """Backup/YYYY/MM/TA_YYYY-MM-DD.csv: every scan of that day, rewritten whole (no duplicates)."""
+        written = 0
+        for day in sorted(dates):
+            try:
+                d0 = datetime.fromisoformat(day).date()
+                rows = self.store.punches_between_local(d0.isoformat(), (d0 + timedelta(days=1)).isoformat())
+                folder = self.cfg.backup_folder / f"{d0:%Y}" / f"{d0:%m}"
+                folder.mkdir(parents=True, exist_ok=True)
+                tmp = folder / f".TA_{d0.isoformat()}.csv.tmp"
+                with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+                    w = csv.writer(f)
+                    w.writerow(self.CSV_HEAD)
+                    w.writerows(self._csv_rows(rows))
+                tmp.replace(folder / f"TA_{d0.isoformat()}.csv")
+                written += 1
+            except OSError as e:                     # a full or missing drive doesn't stop the download
+                log.warning("attendance backup for %s failed: %s", day, e)
+                self.note("error", f"Backup folder: couldn't write the attendance file for {day}: {e}")
+        return written
+
+    def job_backup_database(self) -> str:
+        """A copy of the local database (scans, staff, job history) in Backup/Database, kept keep_days days."""
+        keep = int(self.cfg.jobs["backup_database"].options.get("keep_days", 30))
+        folder = self.cfg.backup_folder / "Database"
+        folder.mkdir(parents=True, exist_ok=True)
+        today = datetime.now(self.cfg.tz).date()
+        out = folder / f"talio-interface-{today.isoformat()}.db"
+        tmp = folder / f".{out.name}.tmp"
+        self.store.backup_to(tmp)
+        tmp.replace(out)
+        removed = 0
+        for f in folder.glob("talio-interface-*.db"):
+            try:
+                day = datetime.strptime(f.stem.replace("talio-interface-", ""), "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if (today - day).days > keep:
+                f.unlink()
+                removed += 1
+        files = self.backup_attendance_files({(today - timedelta(days=i)).isoformat() for i in range(2)}) \
+            if self.cfg.backup_attendance else 0
+        msg = f"database copied to {out}"
+        if removed:
+            msg += f"; {removed} copies older than {keep} days removed"
+        if files:
+            msg += f"; attendance files for today and yesterday refreshed"
+        return msg
 
     def job_update_app(self) -> str:
         from . import updater

@@ -132,7 +132,7 @@ def test_console_api(cfg):
         html = urllib.request.urlopen(base + "/").read().decode()
         assert "Talio Time" in html
         st = get("/api/status")
-        assert st["server"]["ok"] and len(st["jobs"]) == 11 and st["devices"][0]["id"] == "dev1"
+        assert st["server"]["ok"] and len(st["jobs"]) == 12 and st["devices"][0]["id"] == "dev1"
         assert post("/api/jobs/time_sync/run", {}) == 200
         assert post("/api/jobs/time_sync/run", {}, {"X-Talio": ""}) == 403       # cross-site guard
         assert post("/api/devices/dev1/clear_users", {}) == 400                   # needs typed confirmation

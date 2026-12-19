@@ -150,3 +150,18 @@ python -m pytest                                  # tests
 ```
 
 Try it without a scanner: add a device with `brand: demo`.
+
+
+## Staff in real time, backup folder, updates (v1.3.8+)
+
+- **Staff from Talio every 5 minutes.** Talio Time reads Talio's HR staff list every 5 minutes. When something
+  changed (new person, new name, left), it sends the change to every scanner whose hotel is confirmed. A scanner
+  that is off gets it at the next download.
+- **Backup folder** (Schedule & settings → Backup folder; default `Documents/Talio Time Backup`):
+  - `2026/12/TA_2026-12-19.csv`: every scan of that day, rewritten after each download (no duplicates);
+  - `Database/talio-interface-2026-12-19.db`: a full copy of the local database every night at 01:30, kept 30 days.
+- **The app updates itself** (Mac and Windows apps). Every night at 03:40, or with **Update now**, Talio Time
+  checks the latest GitHub release, downloads the file for this computer, checks it against the release's
+  `SHA256SUMS.txt` (and, on Mac, the app signature), sends any waiting scans, then swaps the app and restarts.
+  The old app is put back if anything fails. Settings, scans and staff are not in the app, so they are kept.
+  Linux servers update with `install/linux/install.sh`.
