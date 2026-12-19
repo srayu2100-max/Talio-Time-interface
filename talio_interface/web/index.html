@@ -144,11 +144,12 @@ function backupCard() {
     <div class="row"><input class="in" id="bk-folder" style="flex:1 1 380px" value="${esc(B.folder || "")}" aria-label="Backup folder">
       ${window.pywebview && window.pywebview.api ? '<button class="btn" id="bk-browse">Browse…</button>' : ""}</div>
     <label class="row"><input type="checkbox" id="bk-att" ${B.attendance_files ? "checked" : ""}> Attendance file for each day, saved after every download: <code>${esc((B.folder || "") + "/" + new Date().toISOString().slice(0, 4) + "/" + new Date().toISOString().slice(5, 7) + "/TA_" + new Date().toISOString().slice(0, 10) + ".csv")}</code></label>
+    <label class="row"><input type="checkbox" id="bk-logs" ${B.logs ? "checked" : ""}> Upload log (every scan sent to Talio) and activity log, one file per day in <code>Logs</code></label>
     <label class="row"><input type="checkbox" id="bk-db" ${B.database ? "checked" : ""}> Full database copy every night at ${esc((J.at || ["01:30"])[0])}, kept <input class="in" id="bk-keep" type="number" min="1" max="3650" value="${esc(B.keep_days || 30)}" style="width:80px;min-height:28px"> days, in <code>Database</code></label>
     <div class="row"><button class="btn p" id="bk-save">Save backup settings</button><small style="color:var(--muted)">${J.last_message ? "Last backup: " + esc(J.last_message).slice(0, 140) : "No database backup yet"}</small></div></div>`;
 }
 function bindBackup() {
-  const save = () => act(() => api("/api/settings", {backup: {folder: $("#bk-folder").value, attendance_files: $("#bk-att").checked,
+  const save = () => act(() => api("/api/settings", {backup: {folder: $("#bk-folder").value, attendance_files: $("#bk-att").checked, logs: $("#bk-logs").checked,
     database: $("#bk-db").checked, keep_days: +$("#bk-keep").value || 30}}), "Backup settings saved").then(() => settings(true));
   $("#bk-save").onclick = save;
   $("#bk-open").onclick = () => act(() => api("/api/backup/open", {}), "Opening the backup folder");

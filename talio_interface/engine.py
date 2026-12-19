@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import csv
+import io
 import json as _json
 import logging
 import socket
@@ -71,6 +72,21 @@ class Engine:
     def note(self, level: str, msg: str):
         self.store.log(level, msg)
         getattr(log, "warning" if level == "warn" else level if level in ("info", "error") else "info")(msg)
+        if self.cfg.backup_logs:
+            now = datetime.now(self.cfg.tz)
+            self._log_file(now, "activity", "txt", f"{now:%Y-%m-%d %H:%M:%S}  {level.upper():5}  {msg}\n")
+
+    def _log_file(self, now, kind: str, ext: str, text: str, header: str = ""):
+        """Append to Backup/Logs/YYYY/MM/<kind>_YYYY-MM-DD.<ext>; never stops the job if the folder is missing."""
+        try:
+            folder = self.cfg.backup_folder / "Logs" / f"{now:%Y}" / f"{now:%m}"
+            folder.mkdir(parents=True, exist_ok=True)
+            f = folder / f"{kind}_{now:%Y-%m-%d}.{ext}"
+            new = not f.exists()
+            with open(f, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as fh:
+                fh.write((header if new else "") + text)
+        except OSError as e:
+            log.warning("backup log %s failed: %s", kind, e)
 
     def devices(self, cap: str = None) -> list:
         out = []
@@ -274,6 +290,8 @@ class Engine:
                 "verify_mode": r["verify"], "raw": _json.loads(r["raw"] or "{}")} for r in batch])
             self.store.mark_uploaded([(r["device_id"], r["user_id"], r["at_utc"]) for r in batch])
             sent += len(batch)
+            if self.cfg.backup_logs:
+                self._upload_log(batch)
         unmatched = self.refresh_statuses()
         msg = f"sent {sent} scans"
         for d in self.cfg.devices:
@@ -286,6 +304,20 @@ class Engine:
                 self.notifier.send("unmatched", f"{unmatched} scans could not be matched to a Talio employee. "
                                                 f"Check employee numbers in Talio.")
         return msg
+
+    def _upload_log(self, batch):
+        """Backup/Logs/YYYY/MM/upload_YYYY-MM-DD.csv: one line for every scan sent to Talio."""
+        now = datetime.now(self.cfg.tz)
+        names = {d.id: d.name for d in self.cfg.devices}
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        for r in batch:
+            at = datetime.fromisoformat(r["at_local"])
+            w.writerow([f"{now:%Y-%m-%d %H:%M:%S}", r["user_id"], at.strftime("%d/%m/%Y"), at.strftime("%H:%M:%S"),
+                        names.get(r["device_id"], r["device_id"]), r["verify"] or ""])
+        head = io.StringIO()
+        csv.writer(head).writerow(["uploaded_at", "employee_no", "scan_date", "scan_time", "device", "verified_by"])
+        self._log_file(now, "upload", "csv", buf.getvalue(), head.getvalue())
 
     def refresh_statuses(self, days: int = 3) -> int:
         since = utc_iso(datetime.now(timezone.utc) - timedelta(days=days))

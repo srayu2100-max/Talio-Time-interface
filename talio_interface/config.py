@@ -108,6 +108,7 @@ class AppConfig:
     notify: dict
     backup_folder: Path = None          # attendance files and database copies
     backup_attendance: bool = True      # write Backup/YYYY/MM/TA_YYYY-MM-DD.csv after each download
+    backup_logs: bool = True            # Backup/Logs: upload log (each scan sent) and activity log
 
     @property
     def tz(self) -> ZoneInfo:
@@ -242,7 +243,8 @@ def parse(raw: dict, path: Path) -> AppConfig:
         first_sync_days=_int(att.get("first_sync_days", 7), "attendance.first_sync_days", 0, 3650),
         devices=devices, jobs=jobs, notify=raw.get("notify") or {},
         backup_folder=_backup_folder(raw.get("backup") or {}, data_dir),
-        backup_attendance=bool((raw.get("backup") or {}).get("attendance_files", True)))
+        backup_attendance=bool((raw.get("backup") or {}).get("attendance_files", True)),
+        backup_logs=bool((raw.get("backup") or {}).get("logs", True)))
 
 
 def default_backup_folder(data_dir: Path) -> Path:

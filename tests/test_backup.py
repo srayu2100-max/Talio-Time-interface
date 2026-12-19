@@ -39,4 +39,22 @@ def test_attendance_files_can_be_turned_off(cfg):
     cfg.backup_attendance = False
     eng, _ = make(cfg)
     eng.run("download_attendance")
+    assert not list(cfg.backup_folder.rglob("TA_*.csv"))
+    cfg.backup_logs = False
+    import shutil
+    shutil.rmtree(cfg.backup_folder)
+    eng.run("download_attendance")
     assert not cfg.backup_folder.exists()
+
+
+def test_upload_log_and_activity_log(cfg):
+    eng, cloud = make(cfg)
+    eng.run("download_attendance")                    # downloads and uploads straight away
+    now = datetime.now(cfg.tz)
+    logs = cfg.backup_folder / "Logs" / f"{now:%Y}" / f"{now:%m}"
+    up = list(csv.reader(open(logs / f"upload_{now:%Y-%m-%d}.csv", encoding="utf-8-sig")))
+    assert up[0][:2] == ["uploaded_at", "employee_no"] and len(up) - 1 == len(cloud.punches) > 0
+    eng.run("upload_attendance")                      # nothing new: no duplicate lines
+    assert len(list(csv.reader(open(logs / f"upload_{now:%Y-%m-%d}.csv", encoding="utf-8-sig")))) == len(up)
+    act = (logs / f"activity_{now:%Y-%m-%d}.txt").read_text(encoding="utf-8-sig")
+    assert "Attendance: scanner" in act and "sent" in act

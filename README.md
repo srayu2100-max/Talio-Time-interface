@@ -159,7 +159,8 @@ Try it without a scanner: add a device with `brand: demo`.
   that is off gets it at the next download.
 - **Backup folder** (Schedule & settings → Backup folder; default `Documents/Talio Time Backup`):
   - `2026/12/TA_2026-12-19.csv`: every scan of that day, rewritten after each download (no duplicates);
-  - `Database/talio-interface-2026-12-19.db`: a full copy of the local database every night at 01:30, kept 30 days.
+  - `Database/talio-interface-2026-12-19.db`: a full copy of the local database every night at 01:30, kept 30 days;
+  - `Logs/2026/12/upload_2026-12-19.csv`: one line for every scan sent to Talio; `activity_2026-12-19.txt`: every job result and error.
 - **The app updates itself** (Mac and Windows apps). Every night at 03:40, or with **Update now**, Talio Time
   checks the latest GitHub release, downloads the file for this computer, checks it against the release's
   `SHA256SUMS.txt` (and, on Mac, the app signature), sends any waiting scans, then swaps the app and restarts.

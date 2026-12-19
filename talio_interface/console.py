@@ -163,7 +163,7 @@ class App:
                        "line": {"enabled": bool(ln.get("enabled")), "to": ln.get("to", ""),
                                 "token_set": bool(ln.get("channel_token"))}},
             "console": {"password_set": bool(c.console_password)},
-            "backup": {"folder": str(c.backup_folder), "attendance_files": c.backup_attendance,
+            "backup": {"folder": str(c.backup_folder), "attendance_files": c.backup_attendance, "logs": c.backup_logs,
                        "database": c.jobs["backup_database"].enabled,
                        "keep_days": c.jobs["backup_database"].options.get("keep_days", 30)},
             "login": login, "desktop": self.desktop}
@@ -186,6 +186,8 @@ class App:
                 bk["folder"] = str(folder)
             if "attendance_files" in b["backup"]:
                 bk["attendance_files"] = bool(b["backup"]["attendance_files"])
+            if "logs" in b["backup"]:
+                bk["logs"] = bool(b["backup"]["logs"])
             raw["backup"] = bk
             jobs = raw.get("jobs") or {}
             j = jobs.get("backup_database") or {}

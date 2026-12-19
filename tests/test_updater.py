@@ -2,6 +2,7 @@
 import hashlib
 import json
 import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -82,6 +83,7 @@ def test_install_refused_when_not_the_installed_app(gh, tmp_path):
         updater.install(updater.check(), tmp_path, lambda: None)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a real bash (Mac and Linux)")
 def test_mac_helper_script_is_valid_bash(tmp_path):
     s = updater._mac_script(Path("/tmp/x it's.dmg"), Path("/Applications/Talio Time.app"), tmp_path, tmp_path)
     (tmp_path / "u.sh").write_text(s)
