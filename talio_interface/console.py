@@ -405,7 +405,11 @@ def make_handler(app: App):
                     rows = app.engine.employee_plan(d) if d else []
                     return self._send(200, {"device": d.id if d else None, "rows": rows,
                                             "downloaded": app.engine.store.get_meta("employees_downloaded_utc"),
-                                            "employees": len(app.engine.store.employees())})
+                                            "employees": len(app.engine.store.employees()),
+                                            "staff": [{"employee_no": e.employee_no, "name": e.full_name,
+                                                       "hotel_id": e.hotel_id, "department": e.department,
+                                                       "position": e.position, "active": e.active}
+                                                      for e in app.engine.store.employees()]})
                 if u.path == "/api/templates":
                     return self._send(200, {"rows": app.engine.store.templates(q.get("kind", ""), q.get("q", ""),
                                                                                 q.get("device", ""))})

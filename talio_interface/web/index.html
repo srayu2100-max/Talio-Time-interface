@@ -157,6 +157,16 @@ function home() {
 
 // ---------- Employees ----------
 let EMP = {tab: "all", device: "", q: ""};
+function empEmpty(r) {
+  const d = (S.devices || []).find(x => x.id === r.device);
+  if (!r.employees) return "No staff downloaded yet: click <b>Download now</b>.";
+  if (d && !r.rows.length) {
+    const h = d.hotel_id != null ? hc(d.hotel_id) : "not set";
+    return `<b style="color:var(--red)">${r.employees} staff downloaded, but none of them belong to the hotel of scanner ${esc(d.name)} (${esc(h)}).</b>
+      If this scanner is in another hotel, change its hotel code: <a href="#devices">Devices</a> → edit ${esc(d.name)} → hotel code → Check → Check staff match → Save.`;
+  }
+  return "Nothing to show with this filter.";
+}
 async function employees(first) {
   if (!first && $("#emptable")) return;
   const r = await api("/api/employees" + (EMP.device ? "?device=" + encodeURIComponent(EMP.device) : ""));
@@ -182,8 +192,13 @@ async function employees(first) {
   <div class="card"><div class="head"><h2>What will change on the scanner</h2><input class="in" id="eq" type="search" placeholder="Search employee no. or name" aria-label="Search employees" value="${esc(EMP.q)}" style="width:260px"></div>
    <div class="tabs" role="tablist">${tabs.map(([k,l,c]) => `<button role="tab" class="tab ${EMP.tab === k ? "on" : ""}" data-tab="${k}">${l} ${c}</button>`).join("")}</div>
    <div class="tw"><table id="emptable"><thead><tr><th>Employee no.</th><th>Name on scanner</th><th>Department</th><th>Position</th><th>In Talio</th><th>On scanner</th><th>Fingerprints</th><th>Change</th></tr></thead><tbody>
-   ${rows.slice(0, 500).map(x => `<tr><td><b>${esc(x.employee_no)}</b></td><td>${esc(x.name)}${x.change === "update" ? `<br><small style="color:var(--muted)">now: ${esc(x.scanner_name)}</small>` : ""}</td><td>${esc(x.department)}</td><td>${esc(x.position)}</td><td>${esc(x.talio)}</td><td>${x.on_scanner ? "Yes" : "No"}</td><td>${x.fingerprints}${x.has_face ? ", face" : ""}</td><td><span class="pill ${CH[x.change][1]}">${CH[x.change][0]}</span></td></tr>`).join("") || '<tr><td colspan="8">Nothing here. Download from Talio and read the scanner users first.</td></tr>'}
-   </tbody></table></div><small style="color:var(--muted)">Employee no. in Talio becomes the user ID on the scanner. Names longer than the scanner allows are shortened. Showing ${Math.min(rows.length, 500)} of ${rows.length}.</small></div>`;
+   ${rows.slice(0, 500).map(x => `<tr><td><b>${esc(x.employee_no)}</b></td><td>${esc(x.name)}${x.change === "update" ? `<br><small style="color:var(--muted)">now: ${esc(x.scanner_name)}</small>` : ""}</td><td>${esc(x.department)}</td><td>${esc(x.position)}</td><td>${esc(x.talio)}</td><td>${x.on_scanner ? "Yes" : "No"}</td><td>${x.fingerprints}${x.has_face ? ", face" : ""}</td><td><span class="pill ${CH[x.change][1]}">${CH[x.change][0]}</span></td></tr>`).join("") || `<tr><td colspan="8" style="white-space:normal">${empEmpty(r)}</td></tr>`}
+   </tbody></table></div><small style="color:var(--muted)">Employee no. in Talio becomes the user ID on the scanner. Names longer than the scanner allows are shortened. Showing ${Math.min(rows.length, 500)} of ${rows.length}.</small></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2>Staff from Talio (${(r.staff || []).length})</h2>
+    <small style="color:var(--muted)">Everyone downloaded for this computer's hotels, whatever the scanner</small></div>
+   <div class="tw"><table><thead><tr><th>Employee no.</th><th>Name</th><th>Hotel</th><th>Department</th><th>Position</th><th>Status</th></tr></thead><tbody>
+   ${(r.staff || []).map(x => `<tr><td><b>${esc(x.employee_no || "—")}</b></td><td>${esc(x.name)}</td><td>${esc(x.hotel_id != null ? hc(x.hotel_id) : "—")}</td><td>${esc(x.department || "—")}</td><td>${esc(x.position || "—")}</td><td>${x.active ? '<span class="pill g">Active</span>' : '<span class="pill n">Left</span>'}${x.employee_no ? "" : ' <span class="pill a">No employee no.</span>'}</td></tr>`).join("") || '<tr><td colspan="6">No staff downloaded yet: click <b>Download now</b>.</td></tr>'}
+   </tbody></table></div></div>`;
   $("#dl").onclick = () => act(() => api("/api/jobs/download_employees/run", {}), "Download started").then(() => setTimeout(() => employees(true), 4000));
   $("#rf").onclick = () => act(() => api(`/api/devices/${encodeURIComponent(EMP.device)}/read_users`, {})).then(() => employees(true));
   $("#ul").onclick = () => { if (confirm("Upload these changes to the scanner?")) act(() => api(`/api/devices/${encodeURIComponent(EMP.device)}/upload_employees`, {})).then(() => employees(true)); };
