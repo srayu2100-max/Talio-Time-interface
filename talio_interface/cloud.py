@@ -104,10 +104,15 @@ class Cloud:
     def punch_statuses(self, device_ids: list[str], since_utc: str) -> dict:
         if not device_ids:
             return {}
-        rows = self._get_all("/device_punch", {
-            "select": "device_id,device_user_id,punched_at,status",
-            "device_id": _in_list(device_ids), "punched_at": f"gte.{since_utc}", "order": "id"})
-        return {(r["device_id"], r["device_user_id"], _norm_ts(r["punched_at"])): r["status"] for r in rows}
+        q = {"device_id": _in_list(device_ids), "punched_at": f"gte.{since_utc}", "order": "id"}
+        try:      # clock_note: what Talio did with the scan (timesheet, or why not), when the database has it
+            rows = self._get_all("/device_punch", {"select": "device_id,device_user_id,punched_at,status,clock_note", **q})
+        except CloudError as e:
+            if "clock_note" not in str(e):
+                raise
+            rows = self._get_all("/device_punch", {"select": "device_id,device_user_id,punched_at,status", **q})
+        return {(r["device_id"], r["device_user_id"], _norm_ts(r["punched_at"])): (r["status"], r.get("clock_note"))
+                for r in rows}
 
     # ---- employees ------------------------------------------------------
     def employees(self, hotel_ids: list[int]) -> list[Employee]:

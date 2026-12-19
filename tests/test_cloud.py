@@ -53,9 +53,11 @@ def test_push_punches_shape(stub):
 def test_statuses_normalise_timestamps(stub):
     c, calls, replies = stub
     replies[("GET", "/rest/v1/device_punch")] = (200, [
-        {"device_id": "d", "device_user_id": "1", "punched_at": "2026-12-13T07:56:00+07:00", "status": "posted"}])
+        {"device_id": "d", "device_user_id": "1", "punched_at": "2026-12-13T07:56:00+07:00", "status": "posted",
+         "clock_note": "In Talio: clock-in 07:56 on 2026-12-13"}])
     got = c.punch_statuses(["d"], "2026-12-10T00:00:00+00:00")
-    assert got == {("d", "1", "2026-12-13T00:56:00+00:00"): "posted"}
+    assert got == {("d", "1", "2026-12-13T00:56:00+00:00"): ("posted", "In Talio: clock-in 07:56 on 2026-12-13")}
+    assert "clock_note" in calls[-1]["q"]["select"]
     assert calls[-1]["q"]["device_id"] == 'in.("d")' and calls[-1]["q"]["punched_at"].startswith("gte.")
 
 

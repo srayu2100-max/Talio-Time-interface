@@ -50,6 +50,9 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(punches)")}
+        if "cloud_note" not in cols:              # v1.4.1: what Talio did with the scan (timesheet / why not)
+            self._db.execute("ALTER TABLE punches ADD COLUMN cloud_note TEXT")
 
     def backup_to(self, path: Path):
         """A consistent copy of the whole database, safe while Talio Time is running."""
@@ -107,14 +110,19 @@ class Store:
                 " WHERE device_id=? AND user_id=? AND at_utc=?", keys)
 
     def set_cloud_status(self, rows: list[tuple]):
-        """rows: (status, device_id, user_id, at_utc)"""
+        """rows: (status, device_id, user_id, at_utc) or (status, note, device_id, user_id, at_utc)"""
         with self._lock:
             self._db.executemany(
-                "UPDATE punches SET cloud_status=? WHERE device_id=? AND user_id=? AND at_utc=?", rows)
+                "UPDATE punches SET cloud_status=? WHERE device_id=? AND user_id=? AND at_utc=?",
+                [r for r in rows if len(r) == 4])
+            self._db.executemany(
+                "UPDATE punches SET cloud_status=?, cloud_note=? WHERE device_id=? AND user_id=? AND at_utc=?",
+                [r for r in rows if len(r) == 5])
 
     def punches_needing_status(self, since_utc: str) -> list[dict]:
         return self._q("SELECT device_id,user_id,at_utc FROM punches WHERE uploaded=1 AND at_utc>=? "
-                       "AND (cloud_status IS NULL OR cloud_status IN ('sent','new','unmatched','ambiguous'))", (since_utc,))
+                       "AND (cloud_status IS NULL OR cloud_status IN ('sent','new','unmatched','ambiguous') "
+                       "OR (cloud_status='posted' AND cloud_note IS NULL))", (since_utc,))
 
     def has_punch(self, key: tuple) -> Optional[dict]:
         r = self._q("SELECT uploaded, cloud_status FROM punches WHERE device_id=? AND user_id=? AND at_utc=?", key)

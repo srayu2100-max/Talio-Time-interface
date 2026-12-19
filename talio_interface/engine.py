@@ -325,8 +325,13 @@ class Engine:
         if not need:
             return 0
         found = self.cloud.punch_statuses(sorted({r["device_id"] for r in need}), since)
-        rows = [(found[(r["device_id"], r["user_id"], r["at_utc"])], r["device_id"], r["user_id"], r["at_utc"])
-                for r in need if (r["device_id"], r["user_id"], r["at_utc"]) in found]
+        rows = []
+        for r in need:
+            got = found.get((r["device_id"], r["user_id"], r["at_utc"]))
+            if got is None:
+                continue
+            status, note = got if isinstance(got, tuple) else (got, None)
+            rows.append((status, note, r["device_id"], r["user_id"], r["at_utc"]))
         self.store.set_cloud_status(rows)
         return sum(1 for r in rows if r[0] == "unmatched")
 

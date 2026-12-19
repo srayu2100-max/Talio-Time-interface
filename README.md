@@ -166,3 +166,15 @@ Try it without a scanner: add a device with `brand: demo`.
   `SHA256SUMS.txt` (and, on Mac, the app signature), sends any waiting scans, then swaps the app and restarts.
   The old app is put back if anything fails. Settings, scans and staff are not in the app, so they are kept.
   Linux servers update with `install/linux/install.sh`.
+
+## Scans in Talio's timesheets (v1.4.1)
+
+Every scan matched to a Talio staff member becomes a Talio clock-in / clock-out, the same record as a phone
+clock-in, so Talio's timesheet screen shows it and works out hours, late and overtime itself:
+
+- the first scan of the day is the clock-in and the last is the clock-out (Talio's own Clock import rule);
+- a night shift that started at 14:00 or later keeps its after-midnight clock-out on the start day;
+- a day HR typed in the timesheet always wins (Talio prefers HR's times);
+- nothing changes in a month that is Approved, whose salary run is Paid, or that is locked for payroll;
+- each scan in Talio Time's Attendance page says what happened, e.g. "In Talio: clock-in 08:02 on 2026-12-19"
+  or "Not added to the Talio timesheet: the 2026-11 timesheet is approved".

@@ -93,7 +93,9 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.re
 async function act(fn, ok) { try { const r = await fn(); toast(ok || r.message || "Done"); await refresh(); } catch (e) { toast("Error: " + e.message); } }
 function countdown(iso) { if (!iso) return "Off"; let s = Math.max(0, Math.round((new Date(iso) - Date.now()) / 1000)); const p = (n) => String(n).padStart(2, "0"); return p(Math.floor(s/3600)) + ":" + p(Math.floor(s%3600/60)) + ":" + p(s%60); }
 const STATUS = {posted:["Sent","g"], unmatched:["Not matched","a"], ambiguous:["Same number in 2 hotels","r"], duplicate:["Double scan","n"], sent:["Sent (checking)","b"], new:["Sent (checking)","b"]};
-function pill(r) { if (!r.uploaded) return '<span class="pill n">Waiting</span>'; const s = STATUS[r.cloud_status] || ["Sent","b"]; return `<span class="pill ${s[1]}">${s[0]}</span>`; }
+function pill(r) { if (!r.uploaded) return '<span class="pill n">Waiting</span>'; const s = STATUS[r.cloud_status] || ["Sent","b"];
+  const note = r.cloud_note ? `<div style="font-size:11px;color:${/^In Talio/.test(r.cloud_note) ? "var(--green)" : "var(--muted)"};margin-top:2px;white-space:normal">${esc(r.cloud_note)}</div>` : "";
+  return `<span class="pill ${s[1]}" title="${esc(r.cloud_note || "")}">${s[0]}</span>${note}`; }
 
 let HC = {};   // hotel number -> Talio hotel code (e.g. 3 -> LPQPLP)
 async function loadHC() { try { const m = {}; (await api("/api/hotels")).forEach(h => m[h.id] = h.code || String(h.id)); HC = m; } catch (e) {} }

@@ -180,3 +180,16 @@ def test_old_0200_staff_schedule_becomes_every_5_minutes(tmp_path):
     (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw))
     j = cfgmod.load(tmp_path / "c.yaml").jobs["download_employees"]
     assert j.every_minutes is None and j.at == ["01:30"]
+
+
+def test_talio_timesheet_note_is_kept_per_scan(cfg):
+    """What Talio did with each scan (added to the timesheet, or why not) shows in Talio Time."""
+    eng, cloud = make(cfg)
+    cloud.known |= {"1001", "1002", "1003"}
+    real = cloud.punch_statuses
+    cloud.punch_statuses = lambda ids, since: {k: (v, "In Talio: clock-in 08:00 on 2026-12-19" if v == "posted" else None)
+                                               for k, v in real(ids, since).items()}
+    eng.run("download_attendance")
+    rows, n = eng.store.find_punches()
+    posted = [r for r in rows if r["cloud_status"] == "posted"]
+    assert posted and all(r["cloud_note"].startswith("In Talio") for r in posted)
