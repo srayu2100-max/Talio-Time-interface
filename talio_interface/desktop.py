@@ -123,9 +123,14 @@ def run_service() -> int:
     sched = Scheduler(engine)
     done = threading.Event()
     app = App(engine, sched, desktop=True, on_quit=done.set)
+    engine.quit_fn = done.set
     srv = serve(app)
     sched.start()
-    engine.note("info", f"{APP_NAME} service started")
+    from . import __version__, updater
+    engine.note("info", f"{APP_NAME} {__version__} service started")
+    err = updater.take_last_error(cfg.data_dir)
+    if err:
+        engine.note("error", f"The last app update didn't install: {err}")
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             signal.signal(sig, lambda *_: done.set())

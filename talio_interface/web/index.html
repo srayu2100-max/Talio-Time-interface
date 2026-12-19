@@ -120,9 +120,36 @@ function render(first) {
 }
 
 // ---------- Home ----------
+let UPD = null;   // latest version on GitHub
+async function loadUpd(force) { try { UPD = await api("/api/update" + (force ? "?force=1" : "")); } catch (e) { UPD = {error: e.message}; } return UPD; }
+function updBanner() {
+  if (!UPD || !UPD.newer) return "";
+  return `<div class="note a row" style="justify-content:space-between"><span>🔔 <b>Talio Time ${esc(UPD.latest)} is available</b> (you have ${esc(UPD.current)}).
+    ${UPD.can_install ? "It installs by itself tonight at 03:40, or now:" : esc(UPD.reason || "")}</span>
+    ${UPD.can_install ? `<button class="btn p s" data-upd-now>Update now</button>` : `<a href="${esc(UPD.page || "#")}" target="_blank" rel="noopener">Open the release page</a>`}</div>`;
+}
+function bindUpd() {
+  document.querySelectorAll("[data-upd-now]").forEach(b => b.onclick = async () => {
+    if (!confirm(`Install Talio Time ${UPD.latest} now? Waiting scans are sent to Talio first, then the app restarts by itself (about a minute).`)) return;
+    b.disabled = true; b.textContent = "Downloading…";
+    try { const r = await api("/api/update/install", {}); toast(r.message); b.textContent = "Restarting…"; }
+    catch (e) { toast(e.message); b.disabled = false; b.textContent = "Update now"; }
+  });
+}
+function updCard() {
+  const u = UPD || {};
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2>App version</h2>
+    <small style="color:var(--muted)">Talio Time checks GitHub for a new version every night and installs it by itself. Your settings, scans and staff are kept.</small></div>
+    <button class="btn s" id="upd-check">Check now</button></div>
+    <div class="row" style="gap:24px"><div><small style="color:var(--muted)">This computer</small><div style="font-weight:600">${esc(u.current || "")}</div></div>
+    <div><small style="color:var(--muted)">Latest on GitHub</small><div style="font-weight:600">${esc(u.latest || "—")}</div></div>
+    <div style="align-self:end">${u.error ? `<span style="color:var(--red)">${esc(u.error)}</span>` : u.newer ? (u.can_install ? `<button class="btn p s" data-upd-now>Update now</button>` : `<span style="color:var(--amber,#9a5b00)">${esc(u.reason)}</span>`) : u.latest ? '<span style="color:var(--green)">✓ Up to date</span>' : ""}</div></div></div>`;
+}
 function home() {
   const t = S.today, sv = S.server;
+  if (!UPD) loadUpd().then(() => { if (location.hash.replace("#", "") === "home" || !location.hash) { const el = $("#upd-banner"); if (el) { el.innerHTML = updBanner(); bindUpd(); } } });
   $("#main").innerHTML = `
+  <div id="upd-banner">${updBanner()}</div>
   <div class="head"><div><h1>Home</h1><p class="sub">${esc(S.site)} · ${esc(S.timezone)} ${sv.ok ? "" : `· <span style="color:var(--red)">Talio cloud: ${esc(sv.error)}</span>`}</p></div>
   <div class="row"><button class="btn" id="pz">${S.paused ? "Resume service" : "Pause service"}</button><button class="btn p" id="sn">Sync now</button></div></div>
   <div class="grid">
@@ -153,6 +180,7 @@ function home() {
   <div class="log" aria-label="Activity log">${S.log.map(l => `<div style="color:${l.level === "error" ? "#FFB4B4" : "inherit"}">${hms(l.ts_utc)}  ${esc(l.message)}</div>`).join("") || "No activity yet."}</div>`;
   $("#pz").onclick = () => act(() => api("/api/service/" + (S.paused ? "resume" : "pause"), {}));
   $("#sn").onclick = () => act(() => api("/api/jobs/download_attendance/run", {}), "Sync started");
+  bindUpd();
 }
 
 // ---------- Employees ----------
@@ -500,11 +528,11 @@ const DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
 const GROUPS = [["Attendance: scanner → this computer → cloud", "If the internet is down, scans wait safely on this computer and go up at the next upload.", ["download_attendance","upload_attendance"]],
   ["↑ Upload to cloud", "This computer → Talio cloud", ["upload_device_users","backup_templates"]],
   ["↓ Download from cloud", "Talio cloud → this computer → scanners", ["download_employees","upload_employees","restore_templates"]],
-  ["⇄ Scanner jobs", "On the local network", ["time_sync","export_attendance","delete_device_attendance"]]];
+  ["⇄ Scanner jobs", "On the local network", ["time_sync","export_attendance","delete_device_attendance","update_app"]]];
 const sw = (id, on, label) => `<button class="sw ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" id="${id}" type="button"><span></span></button>`;
 async function settings(first) {
   if (!first && $("#setpage")) { document.querySelectorAll("[data-cd]").forEach(e => e.textContent = countdown(e.dataset.cd)); return; }
-  const [cfg] = await Promise.all([api("/api/config"), loadSett()]);
+  const [cfg] = await Promise.all([api("/api/config"), loadSett(), loadUpd()]);
   const J = Object.fromEntries(S.jobs.map(j => [j.name, j])), N = SETT.notify, A = SETT.attendance;
   const jobRow = (j) => `<div class="job" data-job="${j.name}">
     <button class="sw ${j.enabled ? "on" : ""}" role="switch" aria-checked="${j.enabled}" aria-label="Turn ${esc(j.label)} on or off" data-sw><span></span></button>
@@ -517,6 +545,7 @@ async function settings(first) {
   const up = J.upload_attendance;
   $("#main").innerHTML = `<div id="setpage"><h1>Schedule &amp; settings</h1><p class="sub">When each job runs, where data goes, and who gets alerts. Times use ${esc(S.timezone)}.</p></div>
   ${dbCard()}
+  ${updCard()}
   ${GROUPS.map(([t, s, names], gi) => `<div class="card" style="gap:0${gi === 0 ? ";border:2px solid var(--blue)" : ""}"><h2 style="font-size:17px">${t}</h2><small style="color:var(--muted);margin-bottom:6px">${s}</small>
      ${names.map(n => jobRow(J[n])).join("")}
      ${gi === 0 ? `<label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ad" ${up.options.after_download ? "checked" : ""}>Also upload right after each download from the scanner</label>` : ""}</div>`).join("")}
@@ -560,6 +589,8 @@ async function settings(first) {
      <div class="row" style="margin-top:8px"><button class="btn" id="sy">Check &amp; save file</button></div></details></div>
   </div>`;
   bindDb(() => settings(true));
+  bindUpd();
+  $("#upd-check").onclick = async () => { $("#upd-check").textContent = "Checking…"; await loadUpd(true); settings(true); };
   document.querySelectorAll("[data-job]").forEach(row => {
     const name = row.dataset.job, j = J[name];
     const payload = (enabled) => {

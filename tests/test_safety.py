@@ -114,6 +114,7 @@ def test_cluster_employee_plan(cfg):
              Employee("f", "7777", "Dup A", 1, active=True), Employee("g", "7777", "Dup B", 5)]
     eng, _ = make(cfg, FakeCloud(employees=staff))
     eng.cfg.hotel_id = None
+    cfg.jobs["download_employees"].options["send_to_scanners"] = False
     assert eng.run("download_employees")[0]
     eng.refresh_device_users(cfg.devices[0])
     plan = {r["employee_no"]: r for r in eng.employee_plan(cfg.devices[0])}

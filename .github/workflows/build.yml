@@ -120,6 +120,8 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: Checksums (the app only installs an update whose SHA-256 is listed here)
+        run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Attach every build to the release
         env:
           GH_TOKEN: ${{ github.token }}

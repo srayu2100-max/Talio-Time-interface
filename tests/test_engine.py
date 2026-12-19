@@ -53,7 +53,9 @@ def test_offline_device_keeps_going(cfg):
 
 def test_employees_cloud_to_scanner(cfg):
     eng, cloud = make(cfg)
-    assert eng.run("download_employees")[1].startswith("3 active, 1 left, 1 active staff have no employee number")
+    cfg.jobs["download_employees"].options["send_to_scanners"] = False
+    assert eng.run("download_employees")[1].startswith(
+        "staff list changed in Talio: 3 active, 1 left, 1 active staff have no employee number")
     demo.DemoDriver(cfg.devices[0]).st["users"]["1001"].privilege = 14   # an admin on the scanner
     eng.refresh_device_users(cfg.devices[0])
     plan = {r["employee_no"]: r["change"] for r in eng.employee_plan(cfg.devices[0])}
@@ -130,7 +132,7 @@ def test_console_api(cfg):
         html = urllib.request.urlopen(base + "/").read().decode()
         assert "Talio Time" in html
         st = get("/api/status")
-        assert st["server"]["ok"] and len(st["jobs"]) == 10 and st["devices"][0]["id"] == "dev1"
+        assert st["server"]["ok"] and len(st["jobs"]) == 11 and st["devices"][0]["id"] == "dev1"
         assert post("/api/jobs/time_sync/run", {}) == 200
         assert post("/api/jobs/time_sync/run", {}, {"X-Talio": ""}) == 403       # cross-site guard
         assert post("/api/devices/dev1/clear_users", {}) == 400                   # needs typed confirmation
@@ -144,3 +146,37 @@ def test_console_api(cfg):
         assert get("/api/punches?from=2026-01-01")["total"] == 0
     finally:
         srv.shutdown()
+
+
+def test_staff_change_in_talio_reaches_scanner_by_itself(cfg):
+    """A new person added in Talio is on the scanner after the next 5-minute download; nothing else to click."""
+    eng, cloud = make(cfg)
+    assert cfg.jobs["download_employees"].every_minutes == 5
+    ok, msg = eng.run("download_employees")
+    assert ok and "sent to scanners" in msg and "1003" in demo._STATE["dev1"]["users"]
+    ok, msg = eng.run("download_employees")                # nothing changed: the scanner isn't touched
+    assert ok and "changed" not in msg and "sent" not in msg
+    cloud._employees.append(Employee("e9", "1009", "Just Hired", 4, "", "", True))
+    ok, msg = eng.run("download_employees")
+    assert ok and "changed" in msg and demo._STATE["dev1"]["users"]["1009"].name == "Just Hired"
+
+
+def test_staff_not_sent_to_unconfirmed_scanner(cfg):
+    cfg.devices[0].hotel_confirmed = False
+    eng, cloud = make(cfg)
+    ok, msg = eng.run("download_employees")
+    assert ok and "1003" not in demo._STATE.get("dev1", {}).get("users", {})
+
+
+def test_old_0200_staff_schedule_becomes_every_5_minutes(tmp_path):
+    from talio_interface import config as cfgmod
+    import yaml
+    raw = yaml.safe_load(open("config.example.yaml"))
+    raw["jobs"] = {"download_employees": {"enabled": True, "at": ["02:00"]}}
+    raw["data_dir"] = str(tmp_path)
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw))
+    assert cfgmod.load(tmp_path / "c.yaml").jobs["download_employees"].every_minutes == 5
+    raw["jobs"] = {"download_employees": {"enabled": True, "at": ["01:30"]}}      # a time you chose stays
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw))
+    j = cfgmod.load(tmp_path / "c.yaml").jobs["download_employees"]
+    assert j.every_minutes is None and j.at == ["01:30"]

@@ -19,7 +19,8 @@ JOB_DEFAULTS: dict[str, dict[str, Any]] = {
     "download_attendance": {"label": "Attendance: scanner → computer", "enabled": True, "every_minutes": 5},
     "upload_attendance": {"label": "Attendance: computer → cloud", "enabled": True,
                           "at": ["06:10", "09:10", "11:10", "15:10", "18:10", "23:10"], "after_download": True},
-    "download_employees": {"label": "Employees from cloud", "enabled": True, "at": ["02:00"]},
+    "download_employees": {"label": "Employees from cloud", "enabled": True, "every_minutes": 5,
+                           "send_to_scanners": True},
     "upload_employees": {"label": "Employees → scanners", "enabled": True, "at": ["02:05"],
                          "add": True, "update": True, "remove_left": False},
     "upload_device_users": {"label": "Scanner user list → cloud", "enabled": True, "at": ["02:15"]},
@@ -29,6 +30,8 @@ JOB_DEFAULTS: dict[str, dict[str, Any]] = {
     "export_attendance": {"label": "Export attendance file", "enabled": False, "at": ["23:30"],
                           "folder": "./export", "filename": "TA_%d%m%y.csv", "days_back": 1},
     "delete_device_attendance": {"label": "Delete attendance on scanners", "enabled": False, "at": ["04:00"]},
+    "update_app": {"label": "App update (new version from GitHub)", "enabled": True, "at": ["03:40"],
+                   "auto_install": True},
 }
 
 
@@ -188,6 +191,10 @@ def parse(raw: dict, path: Path) -> AppConfig:
     for name in rawjobs:
         if name not in JOB_DEFAULTS:
             raise ConfigError(f"jobs.{name}: unknown job (known: {', '.join(JOB_DEFAULTS)})")
+    old = rawjobs.get("download_employees") or {}
+    if [str(t) for t in (old.get("at") or [])] == ["02:00"] and "every_minutes" not in old:
+        # the old default was once a night at 02:00: staff now come every 5 minutes (choose any other time to keep daily)
+        rawjobs = {**rawjobs, "download_employees": {k: v for k, v in old.items() if k != "at"}}
     for name, defaults in JOB_DEFAULTS.items():
         j = {**defaults, **(rawjobs.get(name) or {})}
         if "at" in (rawjobs.get(name) or {}) and "every_minutes" not in (rawjobs.get(name) or {}):

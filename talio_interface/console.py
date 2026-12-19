@@ -27,6 +27,21 @@ ACTIONS = DESTRUCTIVE | {"info", "download", "sync_time", "upload_employees", "r
 class App:
     """Everything the HTTP handlers need."""
 
+    _update = (0.0, None)
+
+    def update_info(self, force: bool = False) -> dict:
+        """Latest version on GitHub, checked at most every 30 minutes unless forced."""
+        from . import __version__, updater
+        at, info = self._update
+        if force or not info or time.time() - at > 1800:
+            try:
+                info = updater.check()
+            except Exception as e:
+                info = {"current": __version__, "latest": None, "newer": False,
+                        "error": f"Can't check for updates: {e}"}
+            self._update = (time.time(), info)
+        return info
+
     def __init__(self, engine, scheduler, desktop: bool = False, on_quit=None):
         self.engine = engine
         self.sched = scheduler
@@ -415,6 +430,8 @@ def make_handler(app: App):
                                                                                 q.get("device", ""))})
                 if u.path == "/api/devices":
                     return self._send(200, app.devices())
+                if u.path == "/api/update":
+                    return self._send(200, app.update_info(force=q.get("force") == "1"))
                 if u.path == "/api/settings":
                     return self._send(200, app.get_settings())
                 if u.path == "/api/hotel-check":
@@ -489,6 +506,20 @@ def make_handler(app: App):
                     app.engine.note("info", "Service stopped from the app")
                     threading.Timer(0.5, app.on_quit).start()
                     return self._send(200, {"ok": True})
+                if parts == ["api", "update", "install"]:
+                    from . import updater
+                    if not app.on_quit:
+                        return self._send(400, {"error": "Open the Talio Time app to update it"})
+                    try:
+                        info = app.update_info(force=True)
+                        with app.engine.lock:
+                            if app.engine.store.waiting_count():
+                                app.engine.job_upload_attendance()     # send waiting scans first
+                            msg = updater.install(info, app.cfg.data_dir, app.on_quit)
+                    except Exception as e:
+                        return self._send(400, {"error": str(e)})
+                    app.engine.note("info", msg)
+                    return self._send(200, {"ok": True, "message": msg})
                 if parts == ["api", "notify-test"]:
                     errs = app.engine.notifier.send("job_failed", "This is a test alert from Talio Time.")
                     return self._send(200 if not errs else 400, {"ok": not errs, "error": "; ".join(errs)})

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import csv
 import json as _json
 import logging
@@ -42,6 +43,7 @@ class Engine:
         self.make_driver = driver_factory
         self.notifier = notifier or Notifier(cfg.notify, cfg.site_name)
         self.lock = threading.RLock()          # one job / device action at a time
+        self.quit_fn = None                    # set by the desktop service: lets an update restart the app
         self.running: Optional[str] = None
 
     @property
@@ -83,7 +85,7 @@ class Engine:
     # ---- running jobs ---------------------------------------------------
     JOBS = ("download_attendance", "upload_attendance", "download_employees", "upload_employees",
             "upload_device_users", "backup_templates", "restore_templates", "time_sync", "export_attendance",
-            "delete_device_attendance")
+            "delete_device_attendance", "update_app")
 
     def run(self, name: str, manual: bool = False) -> tuple[bool, str]:
         if name not in self.JOBS:
@@ -301,13 +303,43 @@ class Engine:
         if not hotels:
             raise JobError("No hotel set: save the hotel code in Schedule & settings → Database connection")
         emps = self.cloud.employees(hotels)
+        sig = hashlib.sha256(_json.dumps(sorted(
+            [e.employee_no, e.full_name, e.hotel_id, e.active, e.department, e.position] for e in emps),
+            default=str).encode()).hexdigest()
+        changed = sig != self.store.get_meta("employees_sig")
         self.store.replace_employees(emps)
         active = sum(1 for e in emps if e.active)
         no_number = sum(1 for e in emps if e.active and not e.employee_no)
         msg = f"{active} active, {len(emps) - active} left"
         if no_number:
             msg += f", {no_number} active staff have no employee number in Talio and can't go to scanners"
+        if changed:
+            msg = "staff list changed in Talio: " + msg
+            ok = True
+            if self.cfg.jobs["download_employees"].options.get("send_to_scanners", True) \
+                    and self.cfg.jobs["upload_employees"].enabled:
+                sent, ok = self._send_staff_changes()
+                msg += sent
+            if ok:                             # a scanner that was off is tried again at the next download
+                self.store.set_meta("employees_sig", sig)
         return msg
+
+    def _send_staff_changes(self) -> str:
+        """Right after a changed staff list: send it to every scanner whose hotel is confirmed."""
+        o = self.cfg.jobs["upload_employees"].options
+        kinds = {"add"} | ({"update"} if o.get("update", True) else set()) | ({"remove"} if o.get("remove_left") else set())
+        parts, ok = [], True
+        for d in self.devices(USERS):
+            if self.hotel_hold(d):
+                continue
+            try:
+                if any(r["change"] in kinds for r in self.employee_plan(d)):
+                    parts.append(f"{d.name}: {self.job_upload_employees(d.id)}")
+            except Exception as e:            # a scanner that is off doesn't stop the download
+                log.warning("sending staff to %s failed: %s", d.id, e)
+                ok = False
+                parts.append(f"{d.name}: not reached ({e}); will try again at the next download")
+        return (("; sent to scanners: " + "; ".join(parts)) if parts else ""), ok
 
     def employee_plan(self, d) -> list[dict]:
         """What 'Employees → scanners' would change on one scanner."""
@@ -524,6 +556,23 @@ class Engine:
                 return f"not cleared: {len(missing)} of {len(punches)} records are not in the cloud yet"
             dr.clear_attendance()
         return f"cleared {len(punches)} records (all were already in the cloud)"
+
+    def job_update_app(self) -> str:
+        from . import updater
+        info = updater.check()
+        if info.get("error"):
+            return info["error"]
+        if not info["newer"]:
+            return f"up to date (version {info['current']})"
+        if not self.cfg.jobs["update_app"].options.get("auto_install", True):
+            return f"version {info['latest']} is available: Schedule & settings → App version → Update now"
+        if not info["can_install"]:
+            return f"version {info['latest']} is available, but can't install by itself: {info['reason']}"
+        if not self.quit_fn:
+            return f"version {info['latest']} is available: open the Talio Time app to install it"
+        if self.store.waiting_count():
+            self.job_upload_attendance()                   # send waiting scans first
+        return updater.install(info, self.cfg.data_dir, self.quit_fn)
 
     def job_delete_device_attendance(self) -> str:
         return self._per_device(CLEAR_ATTENDANCE, self.safe_clear_attendance)
