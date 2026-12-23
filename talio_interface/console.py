@@ -490,6 +490,15 @@ def make_handler(app: App):
                                                                                 q.get("device", ""))})
                 if u.path == "/api/devices":
                     return self._send(200, app.devices())
+                if u.path == "/api/support/tickets":
+                    from . import talio_link
+                    try:
+                        rows = app.engine.cloud.tickets(talio_link.install_id())
+                    except Exception as e:
+                        return self._send(200, {"ok": False, "error": str(e), "tickets": [],
+                                                "topics": talio_link.TOPICS, "priorities": talio_link.PRIORITIES})
+                    return self._send(200, {"ok": True, "tickets": rows, "install": talio_link.install_id(),
+                                            "topics": talio_link.TOPICS, "priorities": talio_link.PRIORITIES})
                 if u.path == "/api/update":
                     return self._send(200, app.update_info(force=q.get("force") == "1"))
                 if u.path == "/api/settings":
@@ -522,6 +531,24 @@ def make_handler(app: App):
             try:
                 if parts == ["api", "licence"]:
                     return self._send(200, app.load_licence(body.get("text", "")))
+                if parts == ["api", "support", "ticket"]:            # a ticket to Talio's developers
+                    from . import talio_link
+                    names = {h["id"]: h.get("name") for h in app.hotels()}
+                    hotel = names.get(app.cfg.hotel_id) or next((names.get(d.hotel_id) for d in app.cfg.devices
+                                                                 if d.hotel_id is not None), "") or app.cfg.site_name or ""
+                    r = talio_link.open_ticket(app.engine, app.engine.cloud, app.licence_state(), topic=body.get("topic"),
+                                               priority=body.get("priority"), where=body.get("where"),
+                                               message=body.get("message"), contact=body.get("contact"),
+                                               with_diag=bool(body.get("diagnostics", True)), hotel_name=hotel)
+                    app.engine.note("info", f"Talio Support ticket {r.get('ticket')} sent"
+                                    + ("" if r.get("mailed") else " (Talio's e-mail is off: the ticket is in Talio Support)"))
+                    return self._send(200, r)
+                if parts == ["api", "support", "reply"]:
+                    import socket as _s
+                    from . import talio_link
+                    r = app.engine.cloud.ticket_reply(talio_link.install_id(), str(body.get("id") or ""),
+                                                      str(body.get("note") or ""), f"Talio Time · {_s.gethostname()[:60]}")
+                    return self._send(200, r)
                 if parts[:2] == ["api", "jobs"] and len(parts) == 4 and parts[3] == "run":
                     app.sched.run_now(parts[2])
                     return self._send(200, {"ok": True, "message": "queued"})
@@ -611,7 +638,7 @@ def make_handler(app: App):
                     app.engine.note("info", f"{dev.name}: {action.replace('_', ' ')} → {msg}")
                     return self._send(200, {"ok": True, "message": msg})
                 return self._send(404, {"error": "not found"})
-            except (ConfigError, ValueError) as e:
+            except (ConfigError, ValueError, RuntimeError) as e:     # CloudError is a RuntimeError
                 return self._send(400, {"error": str(e)})
             except KeyError as e:
                 return self._send(404, {"error": f"not found: {e}"})

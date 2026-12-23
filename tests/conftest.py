@@ -23,6 +23,7 @@ jobs:
 def cfg(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))      # never write into a real Documents folder
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("TALIO_LICENCE_TEST_DIR", str(tmp_path / "talio"))      # never the real licence folder
     p = tmp_path / "config.yaml"
     p.write_text(BASE, encoding="utf-8")
     return cfgmod.load(p)

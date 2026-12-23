@@ -178,3 +178,13 @@ clock-in, so Talio's timesheet screen shows it and works out hours, late and ove
 - nothing changes in a month that is Approved, whose salary run is Paid, or that is locked for payroll;
 - each scan in Talio Time's Attendance page says what happened, e.g. "In Talio: clock-in 08:02 on 2026-12-19"
   or "Not added to the Talio timesheet: the 2026-11 timesheet is approved".
+
+## Talio Support (v1.5.0)
+
+**Talio Support** in the menu sends a ticket to Talio's developers: a `DEV-YYMMDD-XXXX` ticket, the same as one
+opened in Talio › Talio Support, listed in its **All tickets**, e-mailed to support@talio.io (unless Mail Service ›
+Email configuration has Talio Support e-mails off) and with the same answer-by time (Urgent 4 h, High 24 h, Medium 3
+days, Low 7 days). A diagnostics file can go with it: version, scanners, job results and the recent log, never the
+secret key, passwords or staff details. **My tickets** shows Talio Support's answers; a reply from here reopens a
+resolved ticket. Tickets are kept under this computer's Talio install number, the one the Licensing Portal lists
+(Settings › Licence, `talio_licence.py`).

@@ -54,7 +54,7 @@ label.row{flex-wrap:nowrap;align-items:flex-start}label.row input{margin-top:3px
 <div class="brand"><div class="logo"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><div><b>Talio Time</b><small id="ver">Interface</small></div></div>
 <nav aria-label="Main">
 <a href="#home">Home</a><a href="#employees">Employees</a><a href="#attendance">Time attendance</a>
-<a href="#templates">Fingerprint &amp; face</a><a href="#devices">Devices</a><a href="#settings">Schedule &amp; settings</a><a href="#setup">Setup wizard</a>
+<a href="#templates">Fingerprint &amp; face</a><a href="#devices">Devices</a><a href="#settings">Schedule &amp; settings</a><a href="#support">Talio Support</a><a href="#setup">Setup wizard</a>
 </nav>
 <div class="svc" id="svc">Loading…</div>
 <div class="row" style="justify-content:space-between;padding:0 4px;color:var(--muted);font-size:12px" title="Ctrl/⌘ +  Ctrl/⌘ −  Ctrl/⌘ 0">
@@ -308,6 +308,52 @@ async function attendance(first) {
 
 // ---------- Templates ----------
 let TPL = {kind: "finger", q: ""};
+// ---- Talio Support: tickets to Talio's developers (the licence itself is Settings › Licence) ----
+const TSTAT = {Open: "b", "In progress": "a", Pending: "a", Resolved: "g", Closed: "n"};
+async function support(first) {
+  if (!first && ($("#tk-msg") && $("#tk-msg").value || document.activeElement && /^tk-|^rp-/.test(document.activeElement.id || ""))) return;   // don't wipe typing
+  const T = await api("/api/support/tickets").catch(e => ({ok: false, error: e.message, tickets: [], topics: [], priorities: []}));
+  const L = (S && S.licence) || {}, open = (T.tickets || []).filter(t => !["Resolved", "Closed"].includes(t.status)).length;
+  $("#main").innerHTML = `
+  <div class="head"><div><h1>Talio Support</h1><p class="sub">Report a problem to Talio's developers and see their answers</p></div></div>
+  <div class="grid" style="align-items:start">
+   <div class="card"><h2>Open a ticket with Talio Support</h2>
+    <small style="color:var(--muted)">Goes straight to Talio's developers (support@talio.io) and to Talio › Talio Support. You get a DEV ticket number and their answer here.</small>
+    <div class="row"><label style="flex:1 1 220px"><small>Issue category</small><select class="in" id="tk-topic" style="width:100%">${T.topics.map(t => `<option>${esc(t)}</option>`).join("")}</select></label>
+     <label style="flex:0 1 140px"><small>Priority</small><select class="in" id="tk-prio" style="width:100%">${T.priorities.map(t => `<option ${t === "Medium" ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+    <label><small>Where (page or scanner)</small><input class="in" id="tk-where" maxlength="100" placeholder="e.g. Devices › SOHUAHIN" style="width:100%"></label>
+    <label><small>What happened</small><textarea class="in" id="tk-msg" rows="4" maxlength="1000" style="width:100%;padding:8px;height:110px;min-height:90px;resize:vertical;font:inherit" placeholder="What you did, what you expected, what you saw"></textarea></label>
+    <label><small>How to reach you (optional)</small><input class="in" id="tk-contact" maxlength="160" placeholder="name, e-mail or phone" style="width:100%"></label>
+    <label class="row"><input type="checkbox" id="tk-diag" checked> Send diagnostics (version, scanners, job results, recent log; never passwords, keys or staff details)</label>
+    <div class="row"><button class="btn p" id="tk-send">Send to Talio Support</button><span id="tk-out"></span></div></div>
+   <div class="card"><h2>This computer</h2>
+    <div class="kv"><div><small>Talio install number</small><div><code>${esc(T.install || L.install || "—")}</code></div></div>
+     <div><small>Licence</small><div>${esc(L.id || "—")} · ${esc(L.state || "not checked")}</div></div></div>
+    <small style="color:var(--muted)">Talio Support sees the same install number in the Licensing Portal. The licence is in <a href="#settings">Schedule &amp; settings › Licence</a>.</small></div>
+  </div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2>My tickets${open ? ` · ${open} open` : ""}</h2><button class="btn s" id="tk-reload">Refresh</button></div>
+   ${T.ok === false ? `<div class="note a">Can't read tickets: ${esc(T.error)}</div>` : ""}
+   ${(T.tickets || []).map(t => `<div style="border-top:1px solid var(--line);padding:10px 0">
+     <div class="row" style="justify-content:space-between"><div><b>${esc(t.ticket)}</b> · ${esc(t.topic)} · <small>${esc(t.priority)}</small></div>
+      <div><span class="pill ${TSTAT[t.status] || "n"}">${esc(t.status)}</span> <small style="color:var(--muted)">${tfmt(t.at)}</small></div></div>
+     <div style="white-space:pre-wrap;margin:4px 0">${esc(t.message)}</div>
+     ${(t.thread || []).map(x => `<div style="margin:4px 0 4px 14px;padding:6px 10px;border-left:3px solid ${x.role === "Admin" ? "var(--blue)" : "var(--line)"};background:#F7F8FA">
+        <small><b>${esc(x.role === "Admin" ? "Talio Support" : "You")}</b> · ${esc(x.by)} · ${tfmt(x.at)}</small><div style="white-space:pre-wrap">${esc(x.note)}</div></div>`).join("")}
+     ${t.status !== "Deleted" ? `<div class="row" style="margin-top:6px"><input class="in" id="rp-${esc(t.id)}" maxlength="500" placeholder="${["Resolved", "Closed"].includes(t.status) ? "Reply to open it again" : "Reply to Talio Support"}" style="flex:1 1 300px">
+       <button class="btn s" data-reply="${esc(t.id)}">Send</button></div>` : ""}</div>`).join("") || '<p style="color:var(--muted)">No tickets yet.</p>'}</div>`;
+  $("#tk-reload").onclick = () => support(true);
+  $("#tk-send").onclick = async () => {
+    const msg = $("#tk-msg").value.trim(); if (msg.length < 5) { toast("Describe the problem in a few words"); return; }
+    $("#tk-send").disabled = true; $("#tk-out").textContent = "Sending…";
+    try { const r = await api("/api/support/ticket", {topic: $("#tk-topic").value, priority: $("#tk-prio").value, where: $("#tk-where").value,
+        message: msg, contact: $("#tk-contact").value, diagnostics: $("#tk-diag").checked});
+      $("#tk-msg").value = ""; toast(`Ticket ${r.ticket} sent to Talio Support`); support(true); }
+    catch (e) { $("#tk-out").innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; $("#tk-send").disabled = false; }
+  };
+  document.querySelectorAll("[data-reply]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.reply, el = document.getElementById("rp-" + id), note = el.value.trim(); if (!note) return;
+    await act(() => api("/api/support/reply", {id, note}), "Reply sent"); el.value = ""; support(true); });
+}
 async function templates(first) {
   if (!first && $("#tpltable")) return;
   const r = await api("/api/templates?kind=" + TPL.kind + "&q=" + encodeURIComponent(TPL.q));
@@ -664,7 +710,7 @@ async function settings(first) {
   $("#sy").onclick = () => act(() => api("/api/config", {text: $("#yaml").value}), "Settings file saved").then(() => settings(true));
 }
 
-const PAGES = {home, employees, attendance, templates, devices, settings, setup};
+const PAGES = {home, employees, attendance, templates, devices, settings, setup, support};
 (async () => {
   if (!location.hash) {
     try { const st = await api("/api/settings"); if (!st.key_set || !st.devices_count) location.hash = "#setup"; } catch (e) {}

@@ -114,6 +114,17 @@ class Cloud:
         return {(r["device_id"], r["device_user_id"], _norm_ts(r["punched_at"])): (r["status"], r.get("clock_note"))
                 for r in rows}
 
+    # ---- Talio Support (tickets to Talio's developers) --------------------
+    def ticket_open(self, t: dict) -> dict:
+        return self._req("POST", "/rpc/time_interface_ticket_open", json={"p": t}, tries=1).json()
+
+    def tickets(self, install: str) -> list:
+        return self._req("POST", "/rpc/time_interface_tickets", json={"p_install": install}, tries=1).json() or []
+
+    def ticket_reply(self, install: str, tid: str, note: str, name: str) -> dict:
+        return self._req("POST", "/rpc/time_interface_ticket_reply",
+                         json={"p_install": install, "p_id": tid, "p_note": note, "p_name": name}, tries=1).json()
+
     # ---- employees ------------------------------------------------------
     def employees(self, hotel_ids: list[int]) -> list[Employee]:
         """Staff for these hotels. Uses Talio's live HR list (talio.doc, via time_interface_staff) when the
