@@ -51,6 +51,34 @@ class App:
         self.on_quit = on_quit
         self._ping = (None, None, "")
         self._hotels = (None, [])
+        self.licence = None   # the Talio licence check (talio_licence.start), set by whoever runs the app; see start_licence
+
+    # ---- Talio licence (owner, 23 Dec 2026: "make all the apps communicate with the licence control") ----
+    # Talio Time reads time.lic from the Talio licence folder, checks it with Talio's public keys (no internet needed),
+    # shows it under Settings › Licence and, when online, tells the Talio Licensing Portal once a day that it is installed
+    # here. Nothing is locked (owner: "Issue and track only").
+    def start_licence(self):
+        import os
+        from . import talio_licence
+        if not os.environ.get("TALIO_NO_LICENCE"):
+            self.licence = talio_licence.start("time", version=__version__, site=lambda: self.cfg.site_name)
+        return self.licence
+
+    def licence_state(self) -> dict:
+        from . import talio_licence
+        s = self.licence.status() if self.licence else talio_licence.current("time")
+        l = s.get("licence") or {}
+        return {"state": s.get("state"), "ok": s.get("ok"), "message": s.get("message"), "id": l.get("id"), "customer": l.get("customer"),
+                "expires": l.get("expires"), "file": s.get("file"), "install": s.get("install"), "checkin": s.get("checkin")}
+
+    def load_licence(self, text: str) -> dict:
+        from . import talio_licence
+        done = talio_licence.save_licence("time", str(text or "")[:8000])
+        if done.get("saved") and self.licence:
+            self.licence.recheck()
+        if done.get("saved"):
+            self.engine.note("info", "Licence loaded: " + done["message"])
+        return {"ok": bool(done.get("saved")), "message": done["message"], "licence": self.licence_state()}
 
     @property
     def cfg(self):
@@ -84,7 +112,7 @@ class App:
                 "paused": self.sched.paused, "running": self.engine.running, "server": self.server_status(),
                 "today": st.punch_counts(today), "waiting": st.waiting_count(),
                 "employees_downloaded": st.get_meta("employees_downloaded_utc"),
-                "devices": self.devices(), "jobs": jobs, "recent": rows, "log": st.recent_log(40)}
+                "devices": self.devices(), "jobs": jobs, "recent": rows, "log": st.recent_log(40), "licence": self.licence_state()}
 
     def devices(self) -> list[dict]:
         out = []
@@ -492,6 +520,8 @@ def make_handler(app: App):
                 return self._send(400, {"error": "bad JSON"})
             parts = urlparse(self.path).path.strip("/").split("/")
             try:
+                if parts == ["api", "licence"]:
+                    return self._send(200, app.load_licence(body.get("text", "")))
                 if parts[:2] == ["api", "jobs"] and len(parts) == 4 and parts[3] == "run":
                     app.sched.run_now(parts[2])
                     return self._send(200, {"ok": True, "message": "queued"})
