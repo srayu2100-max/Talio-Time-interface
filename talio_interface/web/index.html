@@ -159,6 +159,22 @@ function bindBackup() {
   const br = $("#bk-browse");
   if (br) br.onclick = async () => { const f = await window.pywebview.api.choose_folder($("#bk-folder").value); if (f) { $("#bk-folder").value = f; save(); } };
 }
+// Talio licence (owner, 23 Dec 2026): the licence file on this computer, and a way to load one.
+function licCard() {
+  const L = S.licence || {}, good = L.ok;
+  return `<div class="card" id="lic-card" style="${good ? "" : "border:2px solid #F1C3C3"}"><div class="row" style="justify-content:space-between"><div><h2>Licence</h2>
+    <small style="color:var(--muted)">The Talio Time licence file from your supplier (time.lic). Talio Time keeps working while it is missing; your supplier sees this computer in the Talio Licensing Portal.</small></div>
+    <label class="btn s" style="cursor:pointer">Load licence file<input type="file" id="lic-file" accept=".lic,.json,.txt" style="display:none"></label></div>
+    <div id="lic-msg" style="font-weight:600;${good ? "" : "color:var(--red)"}">${esc(L.message || "")}</div>
+    <small style="color:var(--muted)">This computer: ${esc(L.install || "")}${L.checkin ? (L.checkin.ok ? " · reported to Talio " + esc(new Date(L.checkin.at).toLocaleString()) : " · not reported yet (no internet)") : ""}</small></div>`;
+}
+function bindLic() {
+  const f = $("#lic-file"); if (!f) return;
+  f.onchange = async () => { const file = f.files && f.files[0]; if (!file) return; if (file.size > 8000) { $("#lic-msg").textContent = "That file is too large to be a licence."; return; }
+    const r = await api("/api/licence", { text: await file.text() }).catch(e => ({ ok: false, message: String(e) }));
+    if (r.licence) S.licence = r.licence; const c = $("#lic-card"); if (c) { c.outerHTML = licCard(); bindLic(); }
+    if (!r.ok) $("#lic-msg").textContent = "Not loaded: " + (r.message || ""); };
+}
 function updCard() {
   const u = UPD || {};
   return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2>App version</h2>
@@ -569,6 +585,7 @@ async function settings(first) {
   $("#main").innerHTML = `<div id="setpage"><h1>Schedule &amp; settings</h1><p class="sub">When each job runs, where data goes, and who gets alerts. Times use ${esc(S.timezone)}.</p></div>
   ${dbCard()}
   ${backupCard()}
+  ${licCard()}
   ${updCard()}
   ${GROUPS.map(([t, s, names], gi) => `<div class="card" style="gap:0${gi === 0 ? ";border:2px solid var(--blue)" : ""}"><h2 style="font-size:17px">${t}</h2><small style="color:var(--muted);margin-bottom:6px">${s}</small>
      ${names.map(n => jobRow(J[n])).join("")}
@@ -614,6 +631,7 @@ async function settings(first) {
   </div>`;
   bindDb(() => settings(true));
   bindBackup();
+  bindLic();
   bindUpd();
   $("#upd-check").onclick = async () => { $("#upd-check").textContent = "Checking…"; await loadUpd(true); settings(true); };
   document.querySelectorAll("[data-job]").forEach(row => {

@@ -123,6 +123,7 @@ def run_service() -> int:
     sched = Scheduler(engine)
     done = threading.Event()
     app = App(engine, sched, desktop=True, on_quit=done.set)
+    app.start_licence()
     engine.quit_fn = done.set
     srv = serve(app)
     sched.start()
