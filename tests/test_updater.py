@@ -102,8 +102,11 @@ def test_new_name_downloads_and_old_installs_move_to_chrono(tmp_path, monkeypatc
     monkeypatch.setattr(updater.sys, "platform", "darwin")
     monkeypatch.setattr(updater.platform, "machine", lambda: "arm64")
     assert updater.asset_name("1.6.0") == "Chrono-1.6.0-macOS-arm64.dmg"
-    m = updater._mac_script(Path("/tmp/u.dmg"), Path("/Applications/Talio Time.app"), tmp_path, tmp_path)
+    from pathlib import PurePosixPath, PureWindowsPath                # the same on every computer that runs the tests
+    m = updater._mac_script(PurePosixPath("/tmp/u.dmg"), PurePosixPath("/Applications/Talio Time.app"),
+                            PurePosixPath("/tmp/w"), PurePosixPath("/tmp/d"))
     assert "TARGET=/Applications/Chrono.app" in m and 'NEWEXE="$TARGET/Contents/MacOS/Chrono"' in m
     assert "CFBundleExecutable" in m                       # the old app's own executable is stopped, whatever its name
-    w = updater._win_script(Path("C:/t/u.zip"), Path("C:/Apps/Talio Time"), Path("C:/t"), Path("C:/d"))
+    w = updater._win_script(PureWindowsPath("C:/t/u.zip"), PureWindowsPath("C:/Apps/Talio Time"), PureWindowsPath("C:/t"),
+                            PureWindowsPath("C:/d"))
     assert "'Chrono.exe'" in w and "'Talio Time.exe'" in w and "WScript.Shell" in w and "new\\Chrono" in w
