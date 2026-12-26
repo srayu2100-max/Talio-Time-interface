@@ -127,6 +127,13 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: The release name must match the app version (otherwise apps can't find their update)
+        run: |
+          TAG="${{ github.event.release.tag_name }}"; WANT="${TAG#v}"; WANT="${WANT#V}"
+          if ! ls out | grep -q -- "-${WANT}-"; then
+            echo "::error::Release ${TAG} but the files are for version $(ls out | grep -o -- '-[0-9]*\.[0-9]*\.[0-9]*-' | head -1 | tr -d -). Delete this release and publish it again with the tag v$(ls out | grep -o -- '-[0-9]*\.[0-9]*\.[0-9]*-' | head -1 | tr -d -)."
+            exit 1
+          fi
       - name: Checksums (the app only installs an update whose SHA-256 is listed here)
         run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Attach every build to the release
