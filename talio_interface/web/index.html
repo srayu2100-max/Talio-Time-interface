@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Talio Time Interface</title>
+<title>Chrono</title>
 <style>
 :root{--ink:#12161C;--sub:#4A5160;--muted:#5B6272;--line:#E4E6EC;--soft:#F4F5F8;--blue:#3340C9;--blue2:#EEF0FB;--green:#0B6B4A;--green2:#E3F6EE;--amber:#9A4A0F;--amber2:#FFF1E5;--red:#A32020;--red2:#FDECEC}
 *{box-sizing:border-box}body{margin:0;background:var(--soft);color:var(--ink);font:13px/1.4 Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif}
@@ -51,7 +51,7 @@ label.row{flex-wrap:nowrap;align-items:flex-start}label.row input{margin-top:3px
 <body>
 <div class="app">
 <aside>
-<div class="brand"><div class="logo"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><div><b>Talio Time</b><small id="ver">Interface</small></div></div>
+<div class="brand"><div class="logo"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><div><b>Chrono</b><small id="ver">by Talio</small></div></div>
 <nav aria-label="Main">
 <a href="#home">Home</a><a href="#employees">Employees</a><a href="#attendance">Time attendance</a>
 <a href="#templates">Fingerprint &amp; face</a><a href="#devices">Devices</a><a href="#settings">Schedule &amp; settings</a><a href="#support">Talio Support</a><a href="#setup">Setup wizard</a>
@@ -104,7 +104,7 @@ const hcs = ids => (ids || []).map(hc).join(", ");
 async function refresh() {
   try { S = await api("/api/status"); } catch (e) { $("#svc").textContent = "Cannot reach the service: " + e.message; return; }
   if (S.server.ok && !Object.keys(HC).length) await loadHC();
-  $("#ver").textContent = "Interface v" + S.version;
+  $("#ver").textContent = "by Talio · v" + S.version;
   const sv = S.server;
   $("#svc").innerHTML = `<div><span class="dot" style="background:${S.paused ? "#8A93A6" : "#18A56B"}"></span><b>Service ${S.paused ? "paused" : "running"}</b></div>
     <div style="margin-top:6px"><span class="dot" style="background:${sv.ok ? "#18A56B" : "#D64545"}"></span>Database: ${sv.ok ? "connected" : "not connected"}</div>
@@ -126,13 +126,13 @@ let UPD = null;   // latest version on GitHub
 async function loadUpd(force) { try { UPD = await api("/api/update" + (force ? "?force=1" : "")); } catch (e) { UPD = {error: e.message}; } return UPD; }
 function updBanner() {
   if (!UPD || !UPD.newer) return "";
-  return `<div class="note a row" style="justify-content:space-between"><span>🔔 <b>Talio Time ${esc(UPD.latest)} is available</b> (you have ${esc(UPD.current)}).
+  return `<div class="note a row" style="justify-content:space-between"><span>🔔 <b>Chrono ${esc(UPD.latest)} is available</b> (you have ${esc(UPD.current)}).
     ${UPD.can_install ? "It installs by itself tonight at 03:40, or now:" : esc(UPD.reason || "")}</span>
     ${UPD.can_install ? `<button class="btn p s" data-upd-now>Update now</button>` : `<a href="${esc(UPD.page || "#")}" target="_blank" rel="noopener">Open the release page</a>`}</div>`;
 }
 function bindUpd() {
   document.querySelectorAll("[data-upd-now]").forEach(b => b.onclick = async () => {
-    if (!confirm(`Install Talio Time ${UPD.latest} now? Waiting scans are sent to Talio first, then the app restarts by itself (about a minute).`)) return;
+    if (!confirm(`Install Chrono ${UPD.latest} now? Waiting scans are sent to Talio first, then the app restarts by itself (about a minute).`)) return;
     b.disabled = true; b.textContent = "Downloading…";
     try { const r = await api("/api/update/install", {}); toast(r.message); b.textContent = "Restarting…"; }
     catch (e) { toast(e.message); b.disabled = false; b.textContent = "Update now"; }
@@ -163,7 +163,7 @@ function bindBackup() {
 function licCard() {
   const L = S.licence || {}, good = L.ok;
   return `<div class="card" id="lic-card" style="${good ? "" : "border:2px solid #F1C3C3"}"><div class="row" style="justify-content:space-between"><div><h2>Licence</h2>
-    <small style="color:var(--muted)">The Talio Time licence file from your supplier (time.lic). Talio Time keeps working while it is missing; your supplier sees this computer in the Talio Licensing Portal.</small></div>
+    <small style="color:var(--muted)">The Chrono licence file from your supplier (time.lic). Chrono keeps working while it is missing; your supplier sees this computer in the Talio Licensing Portal.</small></div>
     <label class="btn s" style="cursor:pointer">Load licence file<input type="file" id="lic-file" accept=".lic,.json,.txt" style="display:none"></label></div>
     <div id="lic-msg" style="font-weight:600;${good ? "" : "color:var(--red)"}">${esc(L.message || "")}</div>
     <small style="color:var(--muted)">This computer: ${esc(L.install || "")}${L.checkin ? (L.checkin.ok ? " · reported to Talio " + esc(new Date(L.checkin.at).toLocaleString()) : " · not reported yet (no internet)") : ""}</small></div>`;
@@ -178,7 +178,7 @@ function bindLic() {
 function updCard() {
   const u = UPD || {};
   return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2>App version</h2>
-    <small style="color:var(--muted)">Talio Time checks GitHub for a new version every night and installs it by itself. Your settings, scans and staff are kept.</small></div>
+    <small style="color:var(--muted)">Chrono checks GitHub for a new version every night and installs it by itself. Your settings, scans and staff are kept.</small></div>
     <button class="btn s" id="upd-check">Check now</button></div>
     <div class="row" style="gap:24px"><div><small style="color:var(--muted)">This computer</small><div style="font-weight:600">${esc(u.current || "")}</div></div>
     <div><small style="color:var(--muted)">Latest on GitHub</small><div style="font-weight:600">${esc(u.latest || "—")}</div></div>
@@ -548,11 +548,11 @@ async function setup(first) {
     : `<div class="row"><span class="step" style="width:56px;height:56px;background:#18A56B;font-size:26px">✓</span></div>
       <div><small style="color:var(--blue);font-weight:700">STEP 3 OF 3</small><h2 style="font-size:18px;margin-top:2px">You're all set</h2>
       <p class="sub">Scans are pulled from your scanners every few minutes and sent to Talio on the schedule in Schedule &amp; settings.</p></div>
-      ${SETT.login.supported ? `<label class="row"><input type="checkbox" id="su-login" checked> Start Talio Time when this computer starts</label>` : ""}
+      ${SETT.login.supported ? `<label class="row"><input type="checkbox" id="su-login" checked> Start Chrono when this computer starts</label>` : ""}
       <label class="row"><input type="checkbox" id="su-emp" checked> Download the staff list from Talio now</label>`}
     <div class="row" style="justify-content:space-between;margin-top:auto">
      <button class="btn" id="su-back" style="visibility:${st ? "visible" : "hidden"}">Back</button>
-     <div class="row">${st === 1 ? '<button class="btn" id="su-skip">Skip for now</button>' : ""}<button class="btn p" id="su-next" ${st === 0 && !ready0 ? "disabled" : ""}>${st === 2 ? "Open Talio Time" : "Next"}</button></div></div>
+     <div class="row">${st === 1 ? '<button class="btn" id="su-skip">Skip for now</button>' : ""}<button class="btn p" id="su-next" ${st === 0 && !ready0 ? "disabled" : ""}>${st === 2 ? "Open Chrono" : "Next"}</button></div></div>
    </div></div>`;
   const go = (n) => { SETUP.step = n; setup(true); };
   if (st === 0) { bindDb(() => setup(true)); }
@@ -590,7 +590,7 @@ function devices(first) {
     <div class="card" style="border-color:#F1C3C3"><h2 style="color:var(--red)">Clear data on scanner</h2><p style="margin:0;color:var(--sub)">These can't be undone. You'll type the scanner name to confirm. Attendance is only cleared if every record is already in the cloud.</p>
      <div class="row">${has("clear_attendance") ? '<button class="btn d" data-a="clear_attendance" data-x="1">Clear attendance</button>' : ""}${has("templates") ? '<button class="btn d" data-a="clear_templates" data-x="1">Clear fingerprints</button>' : ""}${has("users") ? '<button class="btn d" data-a="clear_admins" data-x="1">Clear administrators</button>' : ""}${has("clear_users") ? '<button class="btn d" data-a="clear_users" data-x="1">Clear all users</button>' : ""}</div>
      ${has("users") ? `<div class="row" style="align-items:flex-end"><label class="f">Remove one user by ID<input class="in" id="duid" placeholder="Scanner user ID"></label><button class="btn d" data-a="delete_user" data-x="1">Remove user</button></div>` : ""}
-     <div class="row" style="border-top:1px solid #EEF0F3;padding-top:14px"><button class="btn d" id="dv-remove">Remove this scanner from Talio Time</button></div></div>` : ""}
+     <div class="row" style="border-top:1px solid #EEF0F3;padding-top:14px"><button class="btn d" id="dv-remove">Remove this scanner from Chrono</button></div></div>` : ""}
    </div></div>`;
   $("#dv-add").onclick = () => { DEVEDIT = "new"; devices(true); };
   document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { DEV = b.dataset.d; DEVEDIT = null; devices(true); });
@@ -668,7 +668,7 @@ async function settings(first) {
    <div class="card"><h2>This app</h2>
     <label class="f">Admin password (needed to change a scanner's hotel)<input class="in" id="a-pw" type="password" placeholder="${SETT.console.password_set ? "Saved · type a new one to change it" : "Not set"}"></label>
     <div class="row"><button class="btn" id="a-pwsave">Save password</button></div>
-    ${SETT.login.supported ? `<div class="head" style="border-top:1px solid #EEF0F3;padding-top:12px"><span>Start Talio Time when this computer starts</span>${sw("a-login", SETT.login.enabled, "Start at login")}</div>` : ""}
+    ${SETT.login.supported ? `<div class="head" style="border-top:1px solid #EEF0F3;padding-top:12px"><span>Start Chrono when this computer starts</span>${sw("a-login", SETT.login.enabled, "Start at login")}</div>` : ""}
     ${SETT.desktop ? `<div class="row" style="border-top:1px solid #EEF0F3;padding-top:12px"><button class="btn d" id="a-quit">Stop syncing and quit</button></div>` : ""}
     <details><summary style="cursor:pointer;color:var(--muted)">Advanced: settings file</summary>
      <p style="color:var(--muted);font-size:12px">For support staff only. ${esc(SETT.config_path)}</p>
@@ -706,7 +706,7 @@ async function settings(first) {
   $("#a-pwsave").onclick = () => { const pw = v("a-pw"); if (!pw) { toast("Type a password first"); return; }
     act(() => api("/api/settings", {console_password: pw}), "Admin password saved · the app will ask for it").then(() => location.reload()); };
   if ($("#a-login")) $("#a-login").onclick = () => act(() => api("/api/login-item", {enabled: !SETT.login.enabled}), SETT.login.enabled ? "Won't start at login" : "Will start at login").then(() => settings(true));
-  if ($("#a-quit")) $("#a-quit").onclick = () => { if (confirm("Stop syncing? Scans stay on the scanners until Talio Time is opened again.")) api("/api/service/quit", {}).then(() => { document.body.innerHTML = '<div style="padding:40px;font:16px system-ui">Talio Time has stopped. You can close this window.</div>'; }); };
+  if ($("#a-quit")) $("#a-quit").onclick = () => { if (confirm("Stop syncing? Scans stay on the scanners until Chrono is opened again.")) api("/api/service/quit", {}).then(() => { document.body.innerHTML = '<div style="padding:40px;font:16px system-ui">Chrono has stopped. You can close this window.</div>'; }); };
   $("#sy").onclick = () => act(() => api("/api/config", {text: $("#yaml").value}), "Settings file saved").then(() => settings(true));
 }
 

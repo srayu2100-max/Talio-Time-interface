@@ -13,5 +13,5 @@ a = Analysis(
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="talio-interface", console=True)
-coll = COLLECT(exe, a.binaries, a.datas, name="talio-interface")
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="chrono", console=True)
+coll = COLLECT(exe, a.binaries, a.datas, name="chrono")

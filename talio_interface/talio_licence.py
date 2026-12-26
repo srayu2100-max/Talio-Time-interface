@@ -17,7 +17,7 @@ TALIO_PUBLIC_KEY = {"kty": "EC", "crv": "P-256", "x": "AQ_xvbSy20gK6bzC0_Tgnn9fM
 GENERATOR_PUBLIC_KEY = {"kty": "EC", "crv": "P-256", "x": "S9jonpg2HzCUUQ3AfIXYI1n3GZL-q1oD-twkfV11gjU", "y": "gPQf4Of8d2hGmc4I6Rf-Kfnalv1ZkYmxKxgYWh_JkHE"}
 TALIO_PUBLIC_KEYS = [TALIO_PUBLIC_KEY, GENERATOR_PUBLIC_KEY]
 CHECKIN_URL = "https://fanxtlynaooxywfgtird.supabase.co/functions/v1/talio-app-checkin"
-PRODUCTS = {"time": "Talio Time", "secureoffice": "Talio Secure Office", "tplay": "T-Play", "tassist": "T-Assistance", "netconfig": "NetConfig"}
+PRODUCTS = {"time": "Chrono", "secureoffice": "Talio Secure Office", "tplay": "T-Play", "tassist": "T-Assistance", "netconfig": "NetConfig"}
 GRACE_DAYS, WARN_DAYS = 7, 30
 
 # ---- ECDSA P-256 signature check, in plain Python (only checks; it cannot sign) ----

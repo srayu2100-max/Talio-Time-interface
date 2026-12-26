@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Talio Time Interface - Linux installer (systemd).
+# Chrono (formerly Talio Time Interface) - Linux installer (systemd).
 # Run from the program folder:  sudo bash install/linux/install.sh
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -19,7 +19,7 @@ chown -R "$RUN_USER" "$APP/.venv"
 
 cat > /etc/systemd/system/talio-interface.service <<EOF
 [Unit]
-Description=Talio Time Interface (scanner <-> Talio cloud sync)
+Description=Chrono (scanner <-> Talio cloud sync)
 After=network-online.target
 Wants=network-online.target
 

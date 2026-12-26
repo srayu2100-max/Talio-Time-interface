@@ -204,13 +204,13 @@ class App:
                 folder = Path(os.path.expanduser(str(b["backup"]["folder"]).strip()))
                 if not str(b["backup"]["folder"]).strip() or not folder.is_absolute():
                     raise ValueError("Choose a full folder path for the backups, for example "
-                                     + str(Path.home() / "Documents" / "Talio Time Backup"))
+                                     + str(Path.home() / "Documents" / "Chrono Backup"))
                 try:
                     folder.mkdir(parents=True, exist_ok=True)
                     (folder / ".talio-write-test").write_text("ok")
                     (folder / ".talio-write-test").unlink()
                 except OSError as e:
-                    raise ValueError(f"Talio Time can't write to {folder}: {e}")
+                    raise ValueError(f"Chrono can't write to {folder}: {e}")
                 bk["folder"] = str(folder)
             if "attendance_files" in b["backup"]:
                 bk["attendance_files"] = bool(b["backup"]["attendance_files"])
@@ -423,7 +423,7 @@ def make_handler(app: App):
     web = resources.files("talio_interface").joinpath("web")
 
     class H(BaseHTTPRequestHandler):
-        server_version = "TalioTime"
+        server_version = "Chrono"
 
         def log_message(self, fmt, *args):
             log.debug("%s - " + fmt, self.address_string(), *args)
@@ -452,7 +452,7 @@ def make_handler(app: App):
                 if hmac.compare_digest(given.encode(), pw.encode()):
                     return True
             self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="Talio Time Interface"')
+            self.send_header("WWW-Authenticate", 'Basic realm="Chrono"')
             self.send_header("Content-Length", "0")
             self.end_headers()
             return False
@@ -547,7 +547,7 @@ def make_handler(app: App):
                     import socket as _s
                     from . import talio_link
                     r = app.engine.cloud.ticket_reply(talio_link.install_id(), str(body.get("id") or ""),
-                                                      str(body.get("note") or ""), f"Talio Time · {_s.gethostname()[:60]}")
+                                                      str(body.get("note") or ""), f"Chrono · {_s.gethostname()[:60]}")
                     return self._send(200, r)
                 if parts[:2] == ["api", "jobs"] and len(parts) == 4 and parts[3] == "run":
                     app.sched.run_now(parts[2])
@@ -610,7 +610,7 @@ def make_handler(app: App):
                 if parts == ["api", "update", "install"]:
                     from . import updater
                     if not app.on_quit:
-                        return self._send(400, {"error": "Open the Talio Time app to update it"})
+                        return self._send(400, {"error": "Open the Chrono app to update it"})
                     try:
                         info = app.update_info(force=True)
                         with app.engine.lock:
@@ -622,7 +622,7 @@ def make_handler(app: App):
                     app.engine.note("info", msg)
                     return self._send(200, {"ok": True, "message": msg})
                 if parts == ["api", "notify-test"]:
-                    errs = app.engine.notifier.send("job_failed", "This is a test alert from Talio Time.")
+                    errs = app.engine.notifier.send("job_failed", "This is a test alert from Chrono.")
                     return self._send(200 if not errs else 400, {"ok": not errs, "error": "; ".join(errs)})
                 if parts == ["api", "config"]:
                     app.save_config_text(str(body.get("text", "")))

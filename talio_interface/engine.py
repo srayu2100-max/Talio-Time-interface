@@ -668,7 +668,7 @@ class Engine:
         if not info["can_install"]:
             return f"version {info['latest']} is available, but can't install by itself: {info['reason']}"
         if not self.quit_fn:
-            return f"version {info['latest']} is available: open the Talio Time app to install it"
+            return f"version {info['latest']} is available: open the Chrono app to install it"
         if self.store.waiting_count():
             self.job_upload_attendance()                   # send waiting scans first
         return updater.install(info, self.cfg.data_dir, self.quit_fn)

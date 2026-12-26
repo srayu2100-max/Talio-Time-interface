@@ -249,7 +249,10 @@ def parse(raw: dict, path: Path) -> AppConfig:
 
 def default_backup_folder(data_dir: Path) -> Path:
     docs = Path.home() / "Documents"
-    return docs / "Talio Time Backup" if docs.is_dir() else data_dir / "backup"
+    if not docs.is_dir():
+        return data_dir / "backup"
+    old = docs / "Talio Time Backup"           # made before the app was renamed Chrono: keep using it
+    return old if old.is_dir() else docs / "Chrono Backup"
 
 
 def _backup_folder(b: dict, data_dir: Path) -> Path:

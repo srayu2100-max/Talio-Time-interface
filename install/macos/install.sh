@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Talio Time Interface - macOS installer (launchd, starts at login and restarts if it stops).
+# Chrono (formerly Talio Time Interface) - macOS installer (launchd, starts at login and restarts if it stops).
 # Run from the program folder:  bash install/macos/install.sh
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/../.." && pwd)"

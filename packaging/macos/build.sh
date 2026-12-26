@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build "Talio Time.app" and a .dmg. Run on a Mac (or by .github/workflows/build-macos.yml).
+# Build "Chrono.app" and its .dmg (plus an old-name copy for Talio Time installs). Run on a Mac (or by .github/workflows/build-macos.yml).
 #   bash packaging/macos/build.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -18,31 +18,45 @@ if [ -f packaging/macos/icon.png ] && [ ! -f packaging/macos/TalioTime.icns ]; t
     sips -z $s $s packaging/macos/icon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
     sips -z $((s*2)) $((s*2)) packaging/macos/icon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
   done
-  iconutil -c icns "$ICONSET" -o packaging/macos/TalioTime.icns
+  iconutil -c icns "$ICONSET" -o packaging/macos/TalioTime.icns   # file name kept: only the build uses it
 fi
 
 rm -rf build dist
 .build-venv/bin/pyinstaller --noconfirm packaging/macos/talio_time.spec
 
-# Optional signing + notarisation (set these secrets to avoid the "unidentified developer" warning)
-if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
-  codesign --force --deep --options runtime --sign "$MACOS_SIGN_IDENTITY" "dist/Talio Time.app"
-else
-  # No Apple ID: ad-hoc sign the whole bundle so macOS accepts every embedded library
-  codesign --force --deep --sign - "dist/Talio Time.app"
-fi
-codesign --verify --deep --strict "dist/Talio Time.app" && echo "codesign OK"
+sign() {   # sign a whole .app (Apple ID if set, else ad-hoc so macOS accepts every embedded library)
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    codesign --force --deep --options runtime --sign "$MACOS_SIGN_IDENTITY" "$1"
+  else
+    codesign --force --deep --sign - "$1"
+  fi
+  codesign --verify --deep --strict "$1" && echo "codesign OK: $1"
+}
+make_dmg() {   # make_dmg <app> <volume name> <dmg>
+  local stage; stage=$(mktemp -d)
+  cp -R "$1" "$stage/"
+  ln -s /Applications "$stage/Applications"
+  hdiutil create -volname "$2" -srcfolder "$stage" -ov -format UDZO "$3" >/dev/null
+  if [ -n "${MACOS_SIGN_IDENTITY:-}" ] && [ -n "${APPLE_ID:-}" ]; then
+    codesign --sign "$MACOS_SIGN_IDENTITY" "$3"
+    xcrun notarytool submit "$3" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+          --password "$APPLE_APP_PASSWORD" --wait
+    xcrun stapler staple "$3"
+  fi
+}
 
-DMG="dist/TalioTime-${VERSION}-macOS-${ARCH}.dmg"
-STAGE=$(mktemp -d)
-cp -R "dist/Talio Time.app" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Talio Time" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+sign "dist/Chrono.app"
+DMG="dist/Chrono-${VERSION}-macOS-${ARCH}.dmg"
+make_dmg "dist/Chrono.app" "Chrono" "$DMG"
 
-if [ -n "${MACOS_SIGN_IDENTITY:-}" ] && [ -n "${APPLE_ID:-}" ]; then
-  codesign --sign "$MACOS_SIGN_IDENTITY" "$DMG"
-  xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-        --password "$APPLE_APP_PASSWORD" --wait
-  xcrun stapler staple "$DMG"
-fi
+# The same app under the old name and layout, for computers still running Talio Time (before v1.6.0): their updater
+# looks for TalioTime-<version>-macOS-<arch>.dmg with "Talio Time.app/Contents/MacOS/Talio Time" inside. After that
+# update they run the new code, whose next update moves them to Chrono.app.
+OLDAPP="dist/old/Talio Time.app"
+rm -rf dist/old && mkdir -p dist/old
+cp -R "dist/Chrono.app" "$OLDAPP"
+mv "$OLDAPP/Contents/MacOS/Chrono" "$OLDAPP/Contents/MacOS/Talio Time"
+/usr/libexec/PlistBuddy -c "Set :CFBundleExecutable Talio Time" "$OLDAPP/Contents/Info.plist"
+sign "$OLDAPP"
+make_dmg "$OLDAPP" "Chrono" "dist/TalioTime-${VERSION}-macOS-${ARCH}.dmg"
 echo "Built $DMG"

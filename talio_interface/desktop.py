@@ -1,13 +1,14 @@
-"""Desktop app (Talio Time.app on macOS, Talio Time.exe on Windows).
+"""Desktop app (Chrono.app on macOS, Chrono.exe on Windows; called Talio Time before v1.6.0).
 
-Opening the app shows the Talio Time window. Syncing runs in a separate background process
+Opening the app shows the Chrono window. Syncing runs in a separate background process
 (`--service`), so closing the window does not stop it; "Start at login" starts that background
 process when you log in. Settings live in:
-  macOS    ~/Library/Application Support/Talio Time/config.yaml
+  macOS    ~/Library/Application Support/Talio Time/config.yaml   (folder kept from the Talio Time name)
   Windows  %APPDATA%\\TalioTime\\config.yaml
 """
 from __future__ import annotations
 
+import logging
 import os
 import plistlib
 import shutil
@@ -20,9 +21,10 @@ import time
 import webbrowser
 from pathlib import Path
 
-APP_NAME = "Talio Time"
+APP_NAME = "Chrono"
 MAC_AGENT = Path.home() / "Library" / "LaunchAgents" / "com.talio.time.service.plist"
 WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+OLD_NAME = "Talio Time"                 # the app's name before v1.6.0
 
 
 def app_dir() -> Path:
@@ -77,16 +79,21 @@ def login_enabled() -> bool:
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY) as k:
-                winreg.QueryValueEx(k, APP_NAME)
-                return True
+                for name in (APP_NAME, OLD_NAME):
+                    try:
+                        winreg.QueryValueEx(k, name)
+                        return True
+                    except OSError:
+                        pass
         except OSError:
-            return False
+            pass
+        return False
     return False
 
 
 def set_login(on: bool):
     if not login_supported():
-        raise RuntimeError("Start at login works in the installed Talio Time app")
+        raise RuntimeError("Start at login works in the installed Chrono app")
     cmd = service_command()
     if sys.platform == "darwin":
         if on:
@@ -101,10 +108,35 @@ def set_login(on: bool):
         if on:
             winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, " ".join(f'"{c}"' if " " in c else c for c in cmd))
         else:
+            for name in (APP_NAME, OLD_NAME):
+                try:
+                    winreg.DeleteValue(k, name)
+                except OSError:
+                    pass
+
+
+def follow_app_move():
+    """After the app moved or was renamed (Talio Time → Chrono), point start-at-login at this app again."""
+    if not login_supported() or not login_enabled():
+        return
+    cmd = service_command()
+    try:
+        if sys.platform == "darwin":
+            with open(MAC_AGENT, "rb") as f:
+                old = plistlib.load(f).get("ProgramArguments")
+            if old != cmd:
+                set_login(True)
+            return
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE | winreg.KEY_READ) as k:
             try:
-                winreg.DeleteValue(k, APP_NAME)
+                winreg.QueryValueEx(k, OLD_NAME)
+                winreg.DeleteValue(k, OLD_NAME)
             except OSError:
                 pass
+        set_login(True)
+    except Exception as e:                          # never stop the service for this
+        logging.getLogger(__name__).warning("start at login not updated: %s", e)
 
 
 # ---- background service -------------------------------------------------------
@@ -125,6 +157,7 @@ def run_service() -> int:
     app = App(engine, sched, desktop=True, on_quit=done.set)
     app.start_licence()
     engine.quit_fn = done.set
+    follow_app_move()
     srv = serve(app)
     sched.start()
     from . import __version__, updater

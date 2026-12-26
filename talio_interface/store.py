@@ -55,7 +55,7 @@ class Store:
             self._db.execute("ALTER TABLE punches ADD COLUMN cloud_note TEXT")
 
     def backup_to(self, path: Path):
-        """A consistent copy of the whole database, safe while Talio Time is running."""
+        """A consistent copy of the whole database, safe while Chrono is running."""
         dst = sqlite3.connect(str(path))
         try:
             with self._lock:

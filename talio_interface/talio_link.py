@@ -1,4 +1,4 @@
-"""Talio Time → Talio Support: tickets to Talio's developers (owner, 24 Dec 2026: "Talio Support opens ticket to
+"""Chrono → Talio Support: tickets to Talio's developers (owner, 24 Dec 2026: "Talio Support opens ticket to
 Developers"). The same DEV-YYMMDD-XXXX tickets as Talio › Talio Support, listed in its "All tickets", e-mailed to
 support@talio.io and answered there (supabase/migrations/20261224060000_talio_support_tickets.sql). Each install's
 tickets are kept under its own Talio install number, the same number the Licensing Portal lists (talio_licence).
@@ -63,7 +63,7 @@ def _b36(n: int) -> str:
 def diagnostics(engine, lic: dict) -> str:
     """What the developers need to see the problem. Never the secret key, passwords or staff details."""
     cfg, st = engine.cfg, engine.store
-    out = [f"Talio Time {__version__}", f"Computer: {socket.gethostname()}  ·  {platform.platform()}",
+    out = [f"Chrono {__version__}", f"Computer: {socket.gethostname()}  ·  {platform.platform()}",
            f"Python {platform.python_version()}  ·  install {lic.get('install')}",
            f"Licence: {lic.get('state')} {lic.get('id') or ''} · {lic.get('message') or ''}",
            f"Time zone: {cfg.timezone}  ·  site hotel: {cfg.hotel_id}", f"Database: {cfg.supabase_url or 'not set'}", "",
@@ -99,7 +99,7 @@ def open_ticket(engine, cloud, lic: dict, *, topic, priority, where, message, co
     host = socket.gethostname()[:60]
     body = {"install": lic.get("install") or install_id(), "id": tid, "ticket": tno, "topic": topic if topic in TOPICS else "Something else",
             "priority": priority if priority in PRIORITIES else "Medium", "where": (where or "")[:100],
-            "message": (message or "").strip()[:1000], "name": f"Talio Time · {host}", "username": "taliotime",
+            "message": (message or "").strip()[:1000], "name": f"Chrono · {host}", "username": "chrono",
             "hotel": hotel_name, "version": __version__, "device": host, "contact": (contact or "")[:160],
             "diagnostics": diagnostics(engine, lic) if with_diag else ""}
     return cloud.ticket_open(body)

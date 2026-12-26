@@ -48,7 +48,7 @@ class Cloud:
                 if r.status_code < 300:
                     return r
                 msg = r.text[:300]
-                if "another Talio Time installation" in msg:
+                if "another Talio Time installation" in msg or "another Chrono installation" in msg:
                     import json as _j
                     try:
                         msg = _j.loads(r.text).get("message", msg)

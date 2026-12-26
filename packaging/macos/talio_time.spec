@@ -1,4 +1,4 @@
-# PyInstaller spec for "Talio Time.app" (build on macOS: see packaging/macos/build.sh)
+# PyInstaller spec for "Chrono.app" (called Talio Time before v1.6.0) (build on macOS: see packaging/macos/build.sh)
 import os
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, "..", ".."))
@@ -16,22 +16,22 @@ a = Analysis(
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Talio Time", console=False,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Chrono", console=False,
           target_arch=os.environ.get("TALIO_ARCH") or None)
-coll = COLLECT(exe, a.binaries, a.datas, name="Talio Time")
+coll = COLLECT(exe, a.binaries, a.datas, name="Chrono")
 app = BUNDLE(
     coll,
-    name="Talio Time.app",
+    name="Chrono.app",
     icon=os.path.join(SPECPATH, "TalioTime.icns") if os.path.exists(os.path.join(SPECPATH, "TalioTime.icns")) else None,
     bundle_identifier="com.talio.time",
     version=VERSION,
     info_plist={
-        "CFBundleName": "Talio Time",
-        "CFBundleDisplayName": "Talio Time",
+        "CFBundleName": "Chrono",
+        "CFBundleDisplayName": "Chrono",
         "CFBundleShortVersionString": VERSION,
         "LSUIElement": False,                   # normal app with a Dock icon and its own window
         "LSMinimumSystemVersion": "11.0",
-        "NSLocalNetworkUsageDescription": "Talio Time connects to fingerprint scanners on your network.",
+        "NSLocalNetworkUsageDescription": "Chrono connects to fingerprint scanners on your network.",
         "NSHumanReadableCopyright": "Talio",
     },
 )

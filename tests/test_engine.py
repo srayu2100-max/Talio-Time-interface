@@ -130,7 +130,7 @@ def test_console_api(cfg):
 
     try:
         html = urllib.request.urlopen(base + "/").read().decode()
-        assert "Talio Time" in html
+        assert "Chrono" in html
         st = get("/api/status")
         assert st["server"]["ok"] and len(st["jobs"]) == 12 and st["devices"][0]["id"] == "dev1"
         assert post("/api/jobs/time_sync/run", {}) == 200

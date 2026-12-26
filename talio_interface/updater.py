@@ -46,17 +46,17 @@ def parse_version(v: str) -> tuple:
 def asset_name(version: str) -> str | None:
     if sys.platform == "darwin":
         arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x86_64"
-        return f"TalioTime-{version}-macOS-{arch}.dmg"
+        return f"Chrono-{version}-macOS-{arch}.dmg"
     if os.name == "nt":
-        return f"TalioTime-{version}-Windows-x64.zip"
+        return f"Chrono-{version}-Windows-x64.zip"
     return None
 
 
 def app_location() -> Path:
     exe = Path(sys.executable).resolve()
     if sys.platform == "darwin":
-        return exe.parents[2]                 # …/Talio Time.app/Contents/MacOS/Talio Time
-    return exe.parent                         # …\Talio Time\Talio Time.exe
+        return exe.parents[2]                 # …/Chrono.app/Contents/MacOS/Chrono  (or the old Talio Time.app)
+    return exe.parent                         # …\Chrono\Chrono.exe  (or the old …\Talio Time\Talio Time.exe)
 
 
 def _writable(folder: Path) -> bool:
@@ -129,58 +129,82 @@ def download(info: dict, folder: Path) -> Path:
 
 
 def _mac_script(pkg: Path, app: Path, work: Path, data_dir: Path) -> str:
+    """Swap the app. An old "Talio Time.app" becomes "Chrono.app" in the same folder (the app was renamed in v1.6.0)."""
     q = shlex.quote
-    exe = app / "Contents" / "MacOS" / "Talio Time"
+    target = app.parent / "Chrono.app"
     return f"""#!/bin/bash
-APP={q(str(app))}; DMG={q(str(pkg))}; WORK={q(str(work))}; EXE={q(str(exe))}
+APP={q(str(app))}; TARGET={q(str(target))}; DMG={q(str(pkg))}; WORK={q(str(work))}
+OLDEXE="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist" 2>/dev/null || basename "$APP" .app)"
+NEWEXE="$TARGET/Contents/MacOS/Chrono"
 FAIL={q(str(data_dir / "last-update-error.txt"))}
 exec >>"$WORK/update.log" 2>&1
-fail() {{ echo "$1" > "$FAIL"; [ -d "$WORK/mnt" ] && hdiutil detach "$WORK/mnt" -quiet; restart; exit 1; }}
-restart() {{ if [ "$WINDOW" = 1 ]; then open "$APP"; else nohup "$EXE" --service >/dev/null 2>&1 & fi; }}
+fail() {{ echo "$1" > "$FAIL"; [ -d "$WORK/mnt" ] && hdiutil detach "$WORK/mnt" -quiet; restart_old; exit 1; }}
+restart_old() {{ if [ "$WINDOW" = 1 ]; then open "$APP"; else nohup "$OLDEXE" --service >/dev/null 2>&1 & fi; }}
+restart_new() {{ if [ "$WINDOW" = 1 ]; then open "$TARGET"; else nohup "$NEWEXE" --service >/dev/null 2>&1 & fi; }}
 WINDOW=0
-ps -axo command= | grep -F "$EXE" | grep -v -e "--service" -e grep >/dev/null && WINDOW=1
-for i in $(seq 1 40); do pgrep -f -- "$EXE --service" >/dev/null || break; sleep 1; done
-pkill -f -- "$EXE"; sleep 2; pkill -9 -f -- "$EXE"
+ps -axo command= | grep -F "$OLDEXE" | grep -v -e "--service" -e grep >/dev/null && WINDOW=1
+for i in $(seq 1 40); do pgrep -f -- "$OLDEXE --service" >/dev/null || break; sleep 1; done
+pkill -f -- "$OLDEXE"; sleep 2; pkill -9 -f -- "$OLDEXE"
 mkdir -p "$WORK/mnt"
 hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$WORK/mnt" "$DMG" || fail "Could not open the update file"
 NEW=$(find "$WORK/mnt" -maxdepth 1 -name "*.app" | head -1)
 [ -n "$NEW" ] || fail "The update file has no app inside"
 codesign --verify --deep "$NEW" || fail "The new app's signature didn't verify: not installed"
 mv "$APP" "$APP.old-update" || fail "Could not move the old app aside"
-if ditto "$NEW" "$APP"; then rm -rf "$APP.old-update"; else rm -rf "$APP"; mv "$APP.old-update" "$APP"; fail "Copying the new app failed: the old version was put back"; fi
-xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+[ "$TARGET" != "$APP" ] && [ -e "$TARGET" ] && mv "$TARGET" "$TARGET.old-update-2"
+if ditto "$NEW" "$TARGET"; then
+  rm -rf "$APP.old-update" "$TARGET.old-update-2"
+else
+  rm -rf "$TARGET"; [ -e "$TARGET.old-update-2" ] && mv "$TARGET.old-update-2" "$TARGET"
+  mv "$APP.old-update" "$APP"; fail "Copying the new app failed: the old version was put back"
+fi
+xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null
 hdiutil detach "$WORK/mnt" -quiet
 rm -f "$FAIL"
-restart
+restart_new
 """
 
 
 def _win_script(pkg: Path, app: Path, work: Path, data_dir: Path) -> str:
+    """Swap the app folder's contents. An old "Talio Time.exe" becomes "Chrono.exe" (renamed in v1.6.0); shortcuts
+    to the old .exe are pointed at the new one."""
     def q(p):
         return "'" + str(p).replace("'", "''") + "'"
     return f"""$ErrorActionPreference = 'Continue'
 $zip = {q(pkg)}; $dir = {q(app)}; $work = {q(work)}; $fail = {q(data_dir / 'last-update-error.txt')}
 Start-Transcript -Path (Join-Path $work 'update.log') | Out-Null
-$exe = Join-Path $dir 'Talio Time.exe'
-function Restart-App {{ if ($script:hadWindow) {{ Start-Process -FilePath $exe }} else {{ Start-Process -FilePath $exe -ArgumentList '--service' -WindowStyle Hidden }} }}
-function Fail($m) {{ Set-Content -Path $fail -Value $m; Restart-App; exit 1 }}
-$procs = @(Get-CimInstance Win32_Process -Filter "Name='Talio Time.exe'")
+$exe = Join-Path $dir 'Chrono.exe'
+$oldExe = Join-Path $dir 'Talio Time.exe'
+$names = @('Chrono.exe', 'Talio Time.exe')
+function Restart-App($file) {{ if ($script:hadWindow) {{ Start-Process -FilePath $file }} else {{ Start-Process -FilePath $file -ArgumentList '--service' -WindowStyle Hidden }} }}
+function Fail($m) {{ Set-Content -Path $fail -Value $m; if (Test-Path $oldExe) {{ Restart-App $oldExe }} else {{ Restart-App $exe }}; exit 1 }}
+$procs = @(Get-CimInstance Win32_Process | Where-Object {{ $names -contains $_.Name }})
 $script:hadWindow = [bool]($procs | Where-Object {{ $_.CommandLine -notmatch '--service' }})
 for ($i = 0; $i -lt 40; $i++) {{
-  if (-not (Get-CimInstance Win32_Process -Filter "Name='Talio Time.exe'" | Where-Object {{ $_.CommandLine -match '--service' }})) {{ break }}
+  if (-not (Get-CimInstance Win32_Process | Where-Object {{ ($names -contains $_.Name) -and ($_.CommandLine -match '--service') }})) {{ break }}
   Start-Sleep 1 }}
-Get-Process -Name 'Talio Time' -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name 'Chrono', 'Talio Time' -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 try {{ Expand-Archive -Path $zip -DestinationPath (Join-Path $work 'new') -Force }} catch {{ Fail 'Could not open the update file' }}
-$new = Join-Path $work 'new\\Talio Time'
-if (-not (Test-Path (Join-Path $new 'Talio Time.exe'))) {{ Fail 'The update file has no app inside' }}
+$new = Join-Path $work 'new\\Chrono'
+if (-not (Test-Path (Join-Path $new 'Chrono.exe'))) {{ Fail 'The update file has no app inside' }}
 $bak = Join-Path $work 'old'
 robocopy $dir $bak /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) {{ Fail 'Could not back up the old version: not installed' }}
 robocopy $new $dir /MIR /R:3 /W:2 /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) {{ robocopy $bak $dir /MIR /R:3 /W:2 | Out-Null; Fail 'Copying the new version failed: the old version was put back' }}
+try {{
+  $sh = New-Object -ComObject WScript.Shell
+  foreach ($f in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Startup'))) {{
+    Get-ChildItem -Path $f -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {{
+      $l = $sh.CreateShortcut($_.FullName)
+      if ($l.TargetPath -ieq $oldExe) {{
+        $l.TargetPath = $exe; $l.WorkingDirectory = $dir; $l.IconLocation = $exe; $l.Save()
+        if ($_.BaseName -eq 'Talio Time') {{ Rename-Item -Path $_.FullName -NewName 'Chrono.lnk' -ErrorAction SilentlyContinue }}
+      }} }} }}
+}} catch {{ }}
 Remove-Item -Path $fail -ErrorAction SilentlyContinue
-Restart-App
+Restart-App $exe
 """
 
 

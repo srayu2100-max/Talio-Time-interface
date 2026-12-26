@@ -51,7 +51,7 @@ def cmd_run(cfg):
     app.start_licence()
     srv = serve(app)
     sched.start()
-    engine.note("info", f"Talio Time Interface {__version__} started · console http://{cfg.console_host}:{cfg.console_port}")
+    engine.note("info", f"Chrono {__version__} started · console http://{cfg.console_host}:{cfg.console_port}")
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -64,7 +64,7 @@ def cmd_run(cfg):
     finally:
         sched.stop()
         srv.shutdown()
-        engine.note("info", "Talio Time Interface stopped")
+        engine.note("info", "Chrono stopped")
 
 
 def cmd_once(cfg, job):
@@ -107,7 +107,7 @@ def cmd_check(cfg):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="talio-interface", description="Talio Time Interface")
+    ap = argparse.ArgumentParser(prog="talio-interface", description="Chrono: fingerprint and face scanners ↔ Talio")
     ap.add_argument("-c", "--config", default="config.yaml")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--version", action="version", version=__version__)

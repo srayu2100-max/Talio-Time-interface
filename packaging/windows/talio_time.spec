@@ -1,4 +1,4 @@
-# PyInstaller spec for "Talio Time.exe" (build on Windows: see .github/workflows/build.yml)
+# PyInstaller spec for "Chrono.exe" (called Talio Time before v1.6.0) (build on Windows: see .github/workflows/build.yml)
 import os
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, "..", ".."))
@@ -16,6 +16,6 @@ a = Analysis(
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Talio Time", console=False,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Chrono", console=False,
           icon=ICO if os.path.exists(ICO) else None)
-coll = COLLECT(exe, a.binaries, a.datas, name="Talio Time")
+coll = COLLECT(exe, a.binaries, a.datas, name="Chrono")

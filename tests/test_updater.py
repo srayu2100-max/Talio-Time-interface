@@ -95,3 +95,15 @@ def test_failed_update_reason_is_shown_once(tmp_path):
     (tmp_path / "last-update-error.txt").write_text("Copying failed")
     assert updater.take_last_error(tmp_path) == "Copying failed"
     assert updater.take_last_error(tmp_path) is None
+
+
+def test_new_name_downloads_and_old_installs_move_to_chrono(tmp_path, monkeypatch):
+    """v1.6.0: the app is Chrono. Its updater takes the Chrono files; an old Talio Time install becomes Chrono."""
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    monkeypatch.setattr(updater.platform, "machine", lambda: "arm64")
+    assert updater.asset_name("1.6.0") == "Chrono-1.6.0-macOS-arm64.dmg"
+    m = updater._mac_script(Path("/tmp/u.dmg"), Path("/Applications/Talio Time.app"), tmp_path, tmp_path)
+    assert "TARGET=/Applications/Chrono.app" in m and 'NEWEXE="$TARGET/Contents/MacOS/Chrono"' in m
+    assert "CFBundleExecutable" in m                       # the old app's own executable is stopped, whatever its name
+    w = updater._win_script(Path("C:/t/u.zip"), Path("C:/Apps/Talio Time"), Path("C:/t"), Path("C:/d"))
+    assert "'Chrono.exe'" in w and "'Talio Time.exe'" in w and "WScript.Shell" in w and "new\\Chrono" in w

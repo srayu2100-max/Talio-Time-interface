@@ -1,4 +1,4 @@
-# Talio Time Interface - Windows installer
+# Chrono (formerly Talio Time Interface) - Windows installer
 # Run in PowerShell "as Administrator" from the program folder:
 #   powershell -ExecutionPolicy Bypass -File install\windows\install.ps1
 # Installs Python packages into .venv and registers a task that starts the service
@@ -26,7 +26,7 @@ if (-not (Test-Path "$App\config.yaml")) {
 # Only Administrators and SYSTEM may read the config (it holds the secret key).
 icacls "$App\config.yaml" /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" | Out-Null
 
-$TaskName = "Talio Time Interface"
+$TaskName = "Talio Time Interface"   # name kept so a re-install replaces the same task (app renamed Chrono in v1.6.0)
 $Action = New-ScheduledTaskAction -Execute "$App\.venv\Scripts\python.exe" `
     -Argument "-m talio_interface -c `"$App\config.yaml`" run" -WorkingDirectory $App
 $Trigger = New-ScheduledTaskTrigger -AtStartup

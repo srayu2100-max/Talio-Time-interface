@@ -1,4 +1,9 @@
-# Talio Time Interface
+# Chrono
+
+> **Renamed:** this app was called **Talio Time** (Talio Time Interface) until v1.6.0. Computers running Talio Time
+> update to Chrono by themselves; settings, scans, staff, licences and backups are kept. Downloads are now named
+> `Chrono-<version>-…`; each release also carries the same app under the old `TalioTime-<version>-…` names, which is
+> what an older Talio Time updater looks for.
 
 Runs on a PC or server on the same network as your fingerprint / face scanners and keeps them in
 sync with the Talio cloud (Supabase):
@@ -40,22 +45,22 @@ are written from their public protocols and have not been tested on real hardwar
    add a row to `device_user_map`.
 3. **Install** on the computer next to the scanners.
 
-   **Mac app (easiest on a Mac):** download `TalioTime-<version>-macOS-arm64.dmg` (Apple silicon, M1 and newer)
-   or `-x86_64.dmg` (Intel) from the GitHub release, open it and drag **Talio Time** to Applications.
+   **Mac app (easiest on a Mac):** download `Chrono-<version>-macOS-arm64.dmg` (Apple silicon, M1 and newer)
+   or `-x86_64.dmg` (Intel) from the GitHub release, open it and drag **Chrono** to Applications.
    The first time, right-click the app → **Open** (it isn't signed by Apple yet; if macOS still blocks it,
-   System Settings → Privacy & Security → **Open Anyway**). Talio Time opens in its own window with a
+   System Settings → Privacy & Security → **Open Anyway**). Chrono opens in its own window with a
    **setup wizard**: database key and hotel code — the letters set in Talio › Hotel Setup, e.g. `LPQPLP` (airport code + hotel; Check → Save), then your scanner (Test scanner, Check
    staff match, Save). Syncing runs in the background, so closing the window keeps it going; turn on
    **Start at login** in Schedule & settings → This app.
 
-   **Windows app:** download `TalioTime-<version>-Windows-x64.zip`, unzip it (for example to
-   `C:\Program Files\Talio Time`) and run **Talio Time.exe**. If Windows SmartScreen warns, click
+   **Windows app:** download `Chrono-<version>-Windows-x64.zip`, unzip it (for example to
+   `C:\Program Files\Chrono`) and run **Chrono.exe**. If Windows SmartScreen warns, click
    **More info → Run anyway**. It opens in its own window with the same setup wizard as the Mac app.
    Syncing runs in the background after you close the window.
    For a server that must sync with nobody logged in, use the source install below instead
    (it runs as a Windows service-style task).
 
-   **Linux server:** download `TalioTime-<version>-Linux-x86_64.tar.gz`, unpack, copy
+   **Linux server:** download `Chrono-<version>-Linux-x86_64.tar.gz`, unpack, copy
    `config.example.yaml` to `config.yaml`, then `./talio-interface -c config.yaml run`.
 
    **From source** (Python 3.10+):
@@ -94,14 +99,14 @@ same punches as myHR, switch ZeeControl off.
 
 ## Cluster: several hotels, several computers
 
-- Install Talio Time on **one computer per site** (or one computer for several hotels on the same network).
+- Install Chrono on **one computer per site** (or one computer for several hotels on the same network).
   All of them send to the same Talio database.
-- **Hotel code (v1.3.0):** set each hotel's code in Talio › Hotel Setup › Hotel code (Talio Time): the airport code (IATA) then the hotel part, e.g. `LPQPLP`.
-  Talio Time also still accepts the hotel's number.
+- **Hotel code (v1.3.0):** set each hotel's code in Talio › Hotel Setup › Hotel code (Chrono): the airport code (IATA) then the hotel part, e.g. `LPQPLP`.
+  Chrono also still accepts the hotel's number.
 - Each scanner has **its own hotel code**. Scans are matched only to employees of that hotel.
 - **A new hotel joins the cluster:** nothing to install or update. Add the hotel in Talio and give it a code in
-  Hotel Setup, then type that code in Talio Time and click **Check → Save**. If a code isn't in the saved hotel list,
-  Talio Time reads the list from Talio again, so a hotel added a minute ago is found at once.
+  Hotel Setup, then type that code in Chrono and click **Check → Save**. If a code isn't in the saved hotel list,
+  Chrono reads the list from Talio again, so a hotel added a minute ago is found at once.
 - **Shared cluster scanner:** in the scanner form, add the codes of other hotels whose staff also scan there
   (for example `1, 3`). Their staff are sent to the scanner and their scans are matched to them.
 - **Same employee number in two hotels:** the scanner's own hotel wins. If neither hotel is the scanner's own,
@@ -154,14 +159,14 @@ Try it without a scanner: add a device with `brand: demo`.
 
 ## Staff in real time, backup folder, updates (v1.3.8+)
 
-- **Staff from Talio every 5 minutes.** Talio Time reads Talio's HR staff list every 5 minutes. When something
+- **Staff from Talio every 5 minutes.** Chrono reads Talio's HR staff list every 5 minutes. When something
   changed (new person, new name, left), it sends the change to every scanner whose hotel is confirmed. A scanner
   that is off gets it at the next download.
-- **Backup folder** (Schedule & settings → Backup folder; default `Documents/Talio Time Backup`):
+- **Backup folder** (Schedule & settings → Backup folder; default `Documents/Chrono Backup`, or `Documents/Talio Time Backup` if that folder already exists):
   - `2026/12/TA_2026-12-19.csv`: every scan of that day, rewritten after each download (no duplicates);
   - `Database/talio-interface-2026-12-19.db`: a full copy of the local database every night at 01:30, kept 30 days;
   - `Logs/2026/12/upload_2026-12-19.csv`: one line for every scan sent to Talio; `activity_2026-12-19.txt`: every job result and error.
-- **The app updates itself** (Mac and Windows apps). Every night at 03:40, or with **Update now**, Talio Time
+- **The app updates itself** (Mac and Windows apps). Every night at 03:40, or with **Update now**, Chrono
   checks the latest GitHub release, downloads the file for this computer, checks it against the release's
   `SHA256SUMS.txt` (and, on Mac, the app signature), sends any waiting scans, then swaps the app and restarts.
   The old app is put back if anything fails. Settings, scans and staff are not in the app, so they are kept.
@@ -176,7 +181,7 @@ clock-in, so Talio's timesheet screen shows it and works out hours, late and ove
 - a night shift that started at 14:00 or later keeps its after-midnight clock-out on the start day;
 - a day HR typed in the timesheet always wins (Talio prefers HR's times);
 - nothing changes in a month that is Approved, whose salary run is Paid, or that is locked for payroll;
-- each scan in Talio Time's Attendance page says what happened, e.g. "In Talio: clock-in 08:02 on 2026-12-19"
+- each scan in Chrono's Attendance page says what happened, e.g. "In Talio: clock-in 08:02 on 2026-12-19"
   or "Not added to the Talio timesheet: the 2026-11 timesheet is approved".
 
 ## Talio Support (v1.5.0)

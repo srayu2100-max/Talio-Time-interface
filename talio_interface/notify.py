@@ -23,7 +23,7 @@ class Notifier:
     def send(self, event: str, text: str) -> list[str]:
         if not self.wants(event):
             return []
-        title = f"Talio Time Interface{(' · ' + self.site) if self.site else ''}"
+        title = f"Chrono{(' · ' + self.site) if self.site else ''}"
         errors = []
         for name, fn in (("email", self._email), ("line", self._line)):
             c = self.cfg.get(name) or {}
